@@ -1,0 +1,345 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   RepoSathi Design System — Midnight Lavender Pro
+   Centralized theme tokens for Dark (default) and Light modes.
+   ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  /* Core Surfaces */
+  --rs-bg-canvas: #100D19;
+  --rs-bg-sidebar: #151020;
+  --rs-bg-panel: #1D1729;
+  --rs-bg-raised: #292039;
+  --rs-bg-elevated: #352749;
+  --rs-bg-input: #151020;
+  --rs-bg-hover: #292039;
+  --rs-bg-selected: #2B213D;
+
+  /* Compatibility aliases used by shared shell/components */
+  --rs-border-subtle: #312545;
+  --rs-border-default: #46365C;
+  --rs-border-strong: #5C4778;
+
+  /* Brand Accent — Refined Lavender */
+  --rs-accent: #BDA6F4;
+  --rs-accent-hover: #D0BEFF;
+  --rs-accent-soft: #3A2B50;
+  --rs-accent-soft-hover: #463460;
+  --rs-accent-border: #6E5894;
+  --rs-accent-ring: rgba(189, 166, 244, 0.32);
+
+  /* Typography */
+  --rs-text-primary: #F4ECFF;
+  --rs-text-secondary: #AA9BBF;
+  --rs-text-muted: #81748F;
+  --rs-text-inverse: #140F20;
+
+  /* Semantic Core */
+  --rs-success: #75D6B0;
+  --rs-warning: #EAC58A;
+  --rs-error: #ED91A8;
+
+  /* Tonal Surface Gradients (subtle, restrained) */
+  --rs-composer-bg: linear-gradient(180deg, #211A30 0%, #1D1729 100%);
+  --rs-composer-sheen: linear-gradient(90deg, transparent 0%, rgba(189, 166, 244, 0.45) 50%, transparent 100%);
+  --rs-brand-badge-bg: linear-gradient(135deg, #3A2B50 0%, #292039 100%);
+
+  /* Workflow Status Tokens — all 9 states harmonized with Midnight Lavender Pro */
+  --rs-st-draft-bg: rgba(170, 155, 191, 0.12);
+  --rs-st-draft-fg: #CFC2E3;
+  --rs-st-draft-bd: rgba(170, 155, 191, 0.28);
+
+  --rs-st-pending-bg: rgba(129, 116, 143, 0.14);
+  --rs-st-pending-fg: #B8AAC9;
+  --rs-st-pending-bd: rgba(129, 116, 143, 0.30);
+
+  --rs-st-running-bg: rgba(189, 166, 244, 0.14);
+  --rs-st-running-fg: #D0BEFF;
+  --rs-st-running-bd: rgba(189, 166, 244, 0.38);
+
+  --rs-st-needs_review-bg: rgba(234, 197, 138, 0.13);
+  --rs-st-needs_review-fg: #EAC58A;
+  --rs-st-needs_review-bd: rgba(234, 197, 138, 0.34);
+
+  --rs-st-waiting_approval-bg: rgba(189, 166, 244, 0.16);
+  --rs-st-waiting_approval-fg: #DECFFF;
+  --rs-st-waiting_approval-bd: rgba(189, 166, 244, 0.42);
+
+  --rs-st-verified-bg: rgba(117, 214, 176, 0.13);
+  --rs-st-verified-fg: #75D6B0;
+  --rs-st-verified-bd: rgba(117, 214, 176, 0.34);
+
+  --rs-st-failed-bg: rgba(237, 145, 168, 0.13);
+  --rs-st-failed-fg: #ED91A8;
+  --rs-st-failed-bd: rgba(237, 145, 168, 0.38);
+
+  --rs-st-blocked-bg: rgba(237, 145, 168, 0.10);
+  --rs-st-blocked-fg: #E5A5BA;
+  --rs-st-blocked-bd: rgba(229, 165, 186, 0.32);
+
+  --rs-st-stale-bg: rgba(234, 197, 138, 0.11);
+  --rs-st-stale-fg: #E6BB78;
+  --rs-st-stale-bd: rgba(234, 197, 138, 0.32);
+
+  /* DEMO Indicator */
+  --rs-demo-bg: rgba(234, 197, 138, 0.12);
+  --rs-demo-fg: #EAC58A;
+  --rs-demo-bd: rgba(234, 197, 138, 0.32);
+
+  /* Elevation & Overlay */
+  --rs-backdrop: rgba(10, 7, 18, 0.68);
+  --rs-shadow-card: 0 1px 2px rgba(8, 5, 15, 0.36), 0 1px 0 rgba(244, 236, 255, 0.03) inset;
+  --rs-shadow-selected: 0 0 0 1px var(--rs-accent-border), 0 8px 24px rgba(8, 5, 15, 0.42);
+  --rs-shadow-panel: 0 1px 0 rgba(244, 236, 255, 0.03) inset;
+  --rs-shadow-popover: 0 18px 44px rgba(6, 4, 12, 0.62), 0 0 0 1px rgba(189, 166, 244, 0.08);
+  --rs-shadow-btn-primary: 0 2px 10px rgba(189, 166, 244, 0.18);
+
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  /* Core Surfaces */
+  --rs-bg-canvas: #FAF8FE;
+  --rs-bg-sidebar: #F1ECF9;
+  --rs-bg-panel: #FFFFFF;
+  --rs-bg-raised: #F9F6FE;
+  --rs-bg-elevated: #F3EDFA;
+  --rs-bg-input: #FFFFFF;
+  --rs-bg-hover: #F3EDFA;
+  --rs-bg-selected: #EEE6FA;
+
+  /* Borders */
+  --rs-border-subtle: #EDE5F7;
+  --rs-border-default: #E7DDF2;
+  --rs-border-strong: #D2C3E6;
+
+  /* Brand Accent — Refined Lavender */
+  --rs-accent: #9275C8;
+  --rs-accent-hover: #8061B9;
+  --rs-accent-soft: #EEE6FA;
+  --rs-accent-soft-hover: #E5DAF7;
+  --rs-accent-border: #C4AFE4;
+  --rs-accent-ring: rgba(146, 117, 200, 0.28);
+
+  /* Typography */
+  --rs-text-primary: #30283B;
+  --rs-text-secondary: #685E76;
+  --rs-text-muted: #81768F;
+  --rs-text-inverse: #FFFFFF;
+
+  /* Semantic Core */
+  --rs-success: #268B68;
+  --rs-warning: #A87829;
+  --rs-error: #C65D78;
+
+  /* Tonal Surface Gradients */
+  --rs-composer-bg: linear-gradient(180deg, #FFFFFF 0%, #FCFAFF 100%);
+  --rs-composer-sheen: linear-gradient(90deg, transparent 0%, rgba(146, 117, 200, 0.42) 50%, transparent 100%);
+  --rs-brand-badge-bg: linear-gradient(135deg, #EEE6FA 0%, #F9F6FE 100%);
+
+  /* Workflow Status Tokens — Light theme calibrated for WCAG contrast */
+  --rs-st-draft-bg: #F3EDFA;
+  --rs-st-draft-fg: #5B506B;
+  --rs-st-draft-bd: #DDD1ED;
+
+  --rs-st-pending-bg: #F3F0F7;
+  --rs-st-pending-fg: #685E76;
+  --rs-st-pending-bd: #E1D9EC;
+
+  --rs-st-running-bg: #EEE6FA;
+  --rs-st-running-fg: #6B4FA1;
+  --rs-st-running-bd: #CBB8E8;
+
+  --rs-st-needs_review-bg: #FDF5E6;
+  --rs-st-needs_review-fg: #8E641E;
+  --rs-st-needs_review-bd: #EAD1A1;
+
+  --rs-st-waiting_approval-bg: #F1E9FC;
+  --rs-st-waiting_approval-fg: #6D4DA8;
+  --rs-st-waiting_approval-bd: #CEBAE8;
+
+  --rs-st-verified-bg: #E7F7F1;
+  --rs-st-verified-fg: #1F7557;
+  --rs-st-verified-bd: #B3E2D0;
+
+  --rs-st-failed-bg: #FCECEF;
+  --rs-st-failed-fg: #A8445E;
+  --rs-st-failed-bd: #EDC1CD;
+
+  --rs-st-blocked-bg: #F8EEF3;
+  --rs-st-blocked-fg: #8E4A68;
+  --rs-st-blocked-bd: #E3C6D4;
+
+  --rs-st-stale-bg: #FCF3E4;
+  --rs-st-stale-fg: #93661D;
+  --rs-st-stale-bd: #E9CFA0;
+
+  /* DEMO Indicator */
+  --rs-demo-bg: #FDF5E6;
+  --rs-demo-fg: #93661D;
+  --rs-demo-bd: #E6C994;
+
+  /* Elevation & Overlay */
+  --rs-backdrop: rgba(48, 40, 59, 0.34);
+  --rs-shadow-card: 0 1px 3px rgba(48, 40, 59, 0.05), 0 1px 1px rgba(48, 40, 59, 0.03);
+  --rs-shadow-selected: 0 0 0 1px var(--rs-accent-border), 0 8px 20px rgba(108, 82, 158, 0.10);
+  --rs-shadow-panel: 0 1px 2px rgba(48, 40, 59, 0.04);
+  --rs-shadow-popover: 0 16px 40px rgba(48, 40, 59, 0.14), 0 0 0 1px rgba(146, 117, 200, 0.12);
+  --rs-shadow-btn-primary: 0 2px 8px rgba(146, 117, 200, 0.24);
+
+  color-scheme: light;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    font-family: "Inter", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
+    background-color: var(--rs-bg-canvas);
+    color: var(--rs-text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  ::selection {
+    background-color: var(--rs-accent-soft);
+    color: var(--rs-text-primary);
+  }
+
+  * {
+    border-color: var(--rs-border-default);
+  }
+
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--rs-border-default);
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--rs-border-strong);
+  }
+}
+
+.font-mono-code {
+  font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums-ui {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Standardized Focus Ring */
+.rs-focus-ring:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--rs-bg-panel), 0 0 0 4px var(--rs-accent-ring);
+}
+
+/* Subtle Control Hover States (token-driven, zero scattered hex) */
+.rs-btn-primary {
+  background-color: var(--rs-accent);
+  border-color: var(--rs-accent);
+  color: var(--rs-text-inverse);
+  box-shadow: var(--rs-shadow-btn-primary);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease, opacity 150ms ease;
+}
+.rs-btn-primary:hover:not(:disabled) {
+  background-color: var(--rs-accent-hover);
+  border-color: var(--rs-accent-hover);
+}
+.rs-btn-primary:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.rs-btn-secondary {
+  background-color: var(--rs-bg-raised);
+  border-color: var(--rs-border-default);
+  color: var(--rs-text-primary);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.rs-btn-secondary:hover:not(:disabled) {
+  background-color: var(--rs-bg-elevated);
+  border-color: var(--rs-border-strong);
+}
+
+.rs-btn-accent-soft {
+  background-color: var(--rs-accent-soft);
+  border-color: var(--rs-accent-border);
+  color: var(--rs-accent-hover);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.rs-btn-accent-soft:hover:not(:disabled) {
+  background-color: var(--rs-accent-soft-hover);
+}
+
+.rs-btn-warning {
+  background-color: var(--rs-st-failed-bg);
+  border-color: var(--rs-st-failed-bd);
+  color: var(--rs-st-failed-fg);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.rs-btn-warning:hover:not(:disabled) {
+  border-color: var(--rs-error);
+}
+
+.rs-icon-btn {
+  background-color: var(--rs-bg-raised);
+  border-color: var(--rs-border-subtle);
+  color: var(--rs-text-secondary);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.rs-icon-btn:hover:not(:disabled) {
+  background-color: var(--rs-bg-elevated);
+  border-color: var(--rs-border-default);
+  color: var(--rs-text-primary);
+}
+
+.rs-input {
+  background-color: var(--rs-bg-input);
+  border-color: var(--rs-border-default);
+  color: var(--rs-text-primary);
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+.rs-input::placeholder {
+  color: var(--rs-text-muted);
+}
+.rs-input:hover:not(:focus) {
+  border-color: var(--rs-border-strong);
+}
+.rs-input:focus {
+  outline: none;
+  border-color: var(--rs-accent);
+  box-shadow: 0 0 0 3px var(--rs-accent-ring);
+}
+
+.rs-nav-item {
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.rs-nav-item:not(.rs-nav-active):hover {
+  background-color: var(--rs-bg-hover);
+  color: var(--rs-text-primary);
+}
+
+.rs-card-interactive {
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+.rs-card-interactive:not([data-selected="true"]):hover {
+  border-color: var(--rs-border-strong);
+  background-color: var(--rs-bg-raised);
+}
