@@ -34,7 +34,7 @@ export function PasswordInput({
         <label
           htmlFor={id}
           className="mb-1.5 block text-xs font-medium"
-          style={{ color: 'var(--rs-text-secondary)' }}
+          style={{ color: 'var(--rs-text-primary)' }}
         >
           {label}
         </label>
@@ -51,7 +51,7 @@ export function PasswordInput({
           minLength={minLength}
           disabled={disabled}
           aria-invalid={Boolean(error)}
-          className="rs-input h-10 w-full rounded-xl border pr-10 pl-3.5 text-sm disabled:opacity-60"
+          className="rs-input h-9 w-full rounded-md border pr-9 pl-3 text-[13px] disabled:opacity-60"
         />
         <button
           type="button"
@@ -59,14 +59,9 @@ export function PasswordInput({
           aria-label={visible ? 'Hide password' : 'Show password'}
           aria-pressed={visible}
           disabled={disabled}
-          className="rs-focus-ring absolute top-1/2 right-1.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg transition-all cursor-pointer disabled:opacity-40"
-          style={{ color: visible ? 'var(--rs-accent)' : 'var(--rs-text-muted)' }}
+          className="rs-focus-ring rs-icon-btn absolute top-1/2 right-1 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded cursor-pointer disabled:opacity-40"
         >
-          {visible ? (
-            <EyeOff className="h-4 w-4 transition-transform duration-150 scale-100" aria-hidden="true" />
-          ) : (
-            <Eye className="h-4 w-4 transition-transform duration-150 scale-100" aria-hidden="true" />
-          )}
+          {visible ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
         </button>
       </div>
       {error && (

@@ -1,11 +1,17 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   authApi,
-  getStoredToken,
-  setStoredToken,
   type BackendSettings,
   type BackendUser,
 } from '../services/authApi';
+import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
 
 interface AuthContextValue {
   user: BackendUser | null;
@@ -25,44 +31,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<BackendUser | null>(null);
   const [settings, setSettings] = useState<BackendSettings | null>(null);
   const [loading, setLoading] = useState(true);
-  const [backendOnline, setBackendOnline] = useState(false);
-  const [githubOAuthConfigured, setGithubOAuthConfigured] = useState(false);
-  const [smtpConfigured, setSmtpConfigured] = useState(false);
+  const [backendOnline, setBackendOnline] = useState(isSupabaseConfigured);
 
   const refreshSession = useCallback(async () => {
-    try {
-      const health = await authApi.health();
-      setBackendOnline(health.status === 'ok');
-      setGithubOAuthConfigured(health.github_oauth_configured);
-      setSmtpConfigured(health.smtp_configured);
-    } catch {
+    if (!isSupabaseConfigured) {
       setBackendOnline(false);
       setUser(null);
       setLoading(false);
       return;
     }
-
-    if (!getStoredToken()) {
-      // Still probe /auth/me once in case HttpOnly cookie is present
-      try {
-        const res = await authApi.me();
-        setUser(res.user);
-        setSettings(res.settings);
-      } catch {
-        setUser(null);
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
-
     try {
+      setBackendOnline(true);
       const res = await authApi.me();
       setUser(res.user);
       setSettings(res.settings);
     } catch {
-      setStoredToken(null);
       setUser(null);
+      setSettings(null);
     } finally {
       setLoading(false);
     }
@@ -70,28 +55,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refreshSession();
+    if (!isSupabaseConfigured) return;
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) {
+        setUser(null);
+        setSettings(null);
+        return;
+      }
+      void refreshSession();
+    });
+    return () => {
+      listener.subscription.unsubscribe();
+    };
   }, [refreshSession]);
 
-  const setSessionFromToken = useCallback(async (token: string, nextUser?: BackendUser) => {
-    setStoredToken(token);
-    if (nextUser) setUser(nextUser);
-    try {
-      const res = await authApi.me();
-      setUser(res.user);
-      setSettings(res.settings);
-      setBackendOnline(true);
-    } catch {
-      // Keep nextUser if provided
-    }
-  }, []);
+  const setSessionFromToken = useCallback(
+    async (_token: string, nextUser?: BackendUser) => {
+      if (nextUser) setUser(nextUser);
+      await refreshSession();
+    },
+    [refreshSession]
+  );
 
   const logout = useCallback(async () => {
-    try {
-      await authApi.logout();
-    } catch {
-      // Clear local session regardless
-    }
-    setStoredToken(null);
+    await authApi.logout();
     setUser(null);
     setSettings(null);
   }, []);
@@ -103,8 +91,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         settings,
         loading,
         backendOnline,
-        githubOAuthConfigured,
-        smtpConfigured,
+        githubOAuthConfigured: isSupabaseConfigured,
+        smtpConfigured: isSupabaseConfigured,
         refreshSession,
         setSessionFromToken,
         logout,

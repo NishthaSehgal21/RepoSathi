@@ -1,27 +1,12 @@
-// Real HTTP client for the RepoSathi FastAPI backend.
-// Stores the signed session token in localStorage for Bearer header alongside HttpOnly cookie.
+// Supabase-native data & auth client for RepoSathi.
+// Replaces the legacy FastAPI + SQLite backend completely.
+// Uses only the browser-safe publishable key; all rows are isolated by Postgres RLS.
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1';
-
-const TOKEN_STORAGE_KEY = 'reposathi_auth_token';
-
-export function getStoredToken(): string | null {
-  try {
-    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function setStoredToken(token: string | null): void {
-  try {
-    if (token) window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    else window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-  } catch {
-    // Ignore storage errors
-  }
-}
+import {
+  isSupabaseConfigured,
+  supabase,
+} from './supabaseClient';
+import type { WorkflowPlan, WorkflowStep } from '../types/domain';
 
 export class ApiError extends Error {
   public readonly status: number;
@@ -30,36 +15,6 @@ export class ApiError extends Error {
     this.status = status;
     this.name = 'ApiError';
   }
-}
-
-export async function backendFetch<T>(
-  path: string,
-  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {}
-): Promise<T> {
-  const token = getStoredToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method: options.method ?? 'GET',
-    headers,
-    credentials: 'include',
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
-
-  if (!res.ok) {
-    let detail = `${res.status} ${res.statusText}`;
-    try {
-      const json = (await res.json()) as { detail?: string };
-      if (json?.detail) detail = json.detail;
-    } catch {
-      // Keep status text
-    }
-    throw new ApiError(res.status, detail);
-  }
-  return (await res.json()) as T;
 }
 
 export interface BackendUser {
@@ -142,110 +97,663 @@ export interface RepoIntelligenceResponse {
   edges: Array<{ source: string; target: string; specifier: string }>;
 }
 
+function assertConfigured(): void {
+  if (!isSupabaseConfigured) {
+    throw new ApiError(
+      503,
+      'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.local.'
+    );
+  }
+}
+
+async function requireUserId(): Promise<string> {
+  assertConfigured();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) {
+    throw new ApiError(401, 'Authentication required.');
+  }
+  return data.user.id;
+}
+
+function toEpochSeconds(iso: string | null | undefined): number | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
+}
+
+async function buildBackendUser(): Promise<{
+  user: BackendUser;
+  settings: BackendSettings;
+} | null> {
+  if (!isSupabaseConfigured) return null;
+  const { data: authData } = await supabase.auth.getUser();
+  const au = authData.user;
+  if (!au) return null;
+
+  const [profRes, wsRes, ghRes, setRes] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', au.id).maybeSingle(),
+    supabase
+      .from('workspaces')
+      .select('id, name, slug')
+      .eq('owner_user_id', au.id)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from('github_connections')
+      .select('github_username, scopes')
+      .eq('user_id', au.id)
+      .maybeSingle(),
+    supabase.from('user_settings').select('*').eq('user_id', au.id).maybeSingle(),
+  ]);
+
+  const prof = profRes.data;
+  const user: BackendUser = {
+    id: au.id,
+    email: prof?.email || au.email || '',
+    full_name:
+      prof?.full_name ||
+      (au.user_metadata?.full_name as string | undefined) ||
+      (au.email?.split('@')[0] ?? 'Developer'),
+    email_verified: Boolean(au.email_confirmed_at),
+    onboarding_completed: Boolean(prof?.onboarding_completed),
+    github_connected: Boolean(ghRes.data?.github_username),
+    github_username: ghRes.data?.github_username ?? prof?.github_username ?? null,
+    avatar_url: prof?.avatar_url ?? (au.user_metadata?.avatar_url as string | null) ?? null,
+    workspace: wsRes.data ?? null,
+  };
+
+  const settings: BackendSettings = setRes.data
+    ? {
+        theme: setRes.data.theme === 'dark' ? 'dark' : 'light',
+        ai_response_detail: setRes.data.ai_response_detail,
+        ai_response_style: setRes.data.ai_response_style,
+        explain_code_depth: setRes.data.explain_code_depth,
+        context_scope: setRes.data.context_scope,
+        preferred_ai_mode: setRes.data.preferred_ai_mode,
+      }
+    : { theme: 'light' };
+
+  return { user, settings };
+}
+
+async function invokeFunction<T>(name: string, body: Record<string, unknown>): Promise<T> {
+  assertConfigured();
+  const { data, error } = await supabase.functions.invoke<T>(name, { body });
+  if (error) {
+    let msg = error.message;
+    try {
+      const ctx = (error as { context?: Response }).context;
+      if (ctx) {
+        const json = (await ctx.json()) as { error?: string };
+        if (json?.error) msg = json.error;
+      }
+    } catch {
+      // Keep original message
+    }
+    throw new ApiError(502, msg);
+  }
+  return data as T;
+}
+
 export const authApi = {
-  health: () =>
-    backendFetch<{
-      status: string;
-      github_oauth_configured: boolean;
-      smtp_configured: boolean;
-    }>('/health'),
-  signup: (payload: { full_name: string; email: string; password: string }) =>
-    backendFetch<{
-      access_token: string;
-      user: BackendUser;
-      email_delivery: string;
-      dev_verify_url: string | null;
-    }>('/auth/signup', { method: 'POST', body: payload }),
-  login: (payload: { email: string; password: string }) =>
-    backendFetch<{ access_token: string; user: BackendUser }>('/auth/login', {
-      method: 'POST',
-      body: payload,
-    }),
-  logout: () => backendFetch<{ status: string }>('/auth/logout', { method: 'POST' }),
-  me: () =>
-    backendFetch<{
-      user: BackendUser;
-      settings: BackendSettings;
-      capabilities: { github_oauth_configured: boolean; smtp_configured: boolean };
-    }>('/auth/me'),
-  verifyEmail: (token: string) =>
-    backendFetch<{ verified: boolean }>('/auth/verify-email', {
-      method: 'POST',
-      body: { token },
-    }),
-  resendVerification: () =>
-    backendFetch<{ sent?: boolean; dev_verify_url?: string | null }>(
-      '/auth/resend-verification',
-      { method: 'POST' }
-    ),
-  forgotPassword: (email: string) =>
-    backendFetch<{
-      message: string;
-      smtp_configured: boolean;
-      dev_reset_url: string | null;
-    }>('/auth/forgot-password', { method: 'POST', body: { email } }),
-  resetPassword: (token: string, new_password: string) =>
-    backendFetch<{ reset: boolean }>('/auth/reset-password', {
-      method: 'POST',
-      body: { token, new_password },
-    }),
-  githubStart: () =>
-    backendFetch<{ authorize_url: string; state: string }>('/auth/github/start'),
-  githubCallback: (code: string) =>
-    backendFetch<{ access_token: string; github_username: string }>(
-      '/auth/github/callback',
-      { method: 'POST', body: { code } }
-    ),
-  completeOnboarding: () =>
-    backendFetch<{ onboarding_completed: boolean }>('/onboarding/complete', {
-      method: 'POST',
-    }),
-  listProjects: () => backendFetch<{ projects: BackendProject[] }>('/projects'),
-  importPublicRepo: (target: string) =>
-    backendFetch<{ imported: number; project_id?: string }>('/projects/import-public', {
-      method: 'POST',
-      body: { target },
-    }),
-  syncProject: (projectId: string, days: number) =>
-    backendFetch<{ synced: boolean }>(`/projects/${projectId}/sync?days=${days}`, {
-      method: 'POST',
-    }),
-  projectIntelligence: (projectId: string) =>
-    backendFetch<RepoIntelligenceResponse>(`/projects/${projectId}/intelligence`),
-  analytics: (days: number, projectId?: string) =>
-    backendFetch<AnalyticsResponse>(
-      `/analytics?days=${days}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ''}`
-    ),
-  listConnections: () =>
-    backendFetch<{
-      connections: Array<{
-        id: string;
-        name: string;
-        status: string;
-        account_identity: string | null;
-        scopes: string[];
-        oauth_configured: boolean;
-      }>;
-    }>('/connections'),
-  disconnectGithub: () =>
-    backendFetch<{ status: string }>('/connections/github', { method: 'DELETE' }),
-  listActivity: () =>
-    backendFetch<{
-      events: Array<{
-        id: string;
-        project_name: string | null;
-        workflow_id: string | null;
-        application: string;
-        event_type: string;
-        title: string;
-        detail: string;
-        status: string;
-        created_at: number;
-      }>;
-    }>('/activity'),
-  saveSettings: (payload: Partial<BackendSettings>) =>
-    backendFetch<{ settings: BackendSettings }>('/settings', {
-      method: 'PATCH',
-      body: payload,
-    }),
+  health: async () => {
+    if (!isSupabaseConfigured) {
+      return { status: 'offline', github_oauth_configured: false, smtp_configured: false };
+    }
+    const { error } = await supabase.auth.getSession();
+    return {
+      status: error ? 'offline' : 'ok',
+      github_oauth_configured: true, // Enable GitHub provider in Supabase Dashboard > Auth > Providers
+      smtp_configured: true,
+    };
+  },
+
+  signup: async (payload: { full_name: string; email: string; password: string }) => {
+    assertConfigured();
+    const { data, error } = await supabase.auth.signUp({
+      email: payload.email.trim().toLowerCase(),
+      password: payload.password,
+      options: {
+        data: { full_name: payload.full_name.trim() },
+        emailRedirectTo: `${window.location.origin}/verify-email`,
+      },
+    });
+    if (error) throw new ApiError(400, error.message);
+    const hydrated = data.session ? await buildBackendUser() : null;
+    return {
+      access_token: data.session?.access_token ?? '',
+      user: hydrated?.user ?? {
+        id: data.user?.id ?? '',
+        email: payload.email.trim().toLowerCase(),
+        full_name: payload.full_name.trim(),
+        email_verified: Boolean(data.user?.email_confirmed_at),
+        onboarding_completed: false,
+        github_connected: false,
+        github_username: null,
+        workspace: null,
+      },
+      email_delivery: data.session ? 'verified_or_auto_confirm' : 'supabase_auth_email',
+      dev_verify_url: null as string | null,
+    };
+  },
+
+  login: async (payload: { email: string; password: string }) => {
+    assertConfigured();
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: payload.email.trim().toLowerCase(),
+      password: payload.password,
+    });
+    if (error || !data.session) {
+      throw new ApiError(401, error?.message ?? 'Invalid email or password.');
+    }
+    const hydrated = await buildBackendUser();
+    if (!hydrated) throw new ApiError(401, 'Failed to load profile.');
+    return { access_token: data.session.access_token, user: hydrated.user };
+  },
+
+  logout: async () => {
+    if (isSupabaseConfigured) {
+      await supabase.auth.signOut();
+    }
+    return { status: 'signed_out' };
+  },
+
+  me: async () => {
+    const hydrated = await buildBackendUser();
+    if (!hydrated) throw new ApiError(401, 'Authentication required.');
+    return {
+      user: hydrated.user,
+      settings: hydrated.settings,
+      capabilities: {
+        github_oauth_configured: true,
+        smtp_configured: true,
+      },
+    };
+  },
+
+  verifyEmail: async (_token: string) => {
+    // Supabase automatically verifies via redirect URL token hash / PKCE.
+    const { data } = await supabase.auth.getUser();
+    return { verified: Boolean(data.user?.email_confirmed_at) };
+  },
+
+  resendVerification: async () => {
+    assertConfigured();
+    const { data } = await supabase.auth.getUser();
+    const email = data.user?.email;
+    if (!email) throw new ApiError(401, 'Sign in first to resend verification.');
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: { emailRedirectTo: `${window.location.origin}/verify-email` },
+    });
+    if (error) throw new ApiError(400, error.message);
+    return { sent: true, dev_verify_url: null as string | null };
+  },
+
+  forgotPassword: async (email: string) => {
+    assertConfigured();
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+      redirectTo: `${window.location.origin}/forgot-password?mode=reset`,
+    });
+    if (error) throw new ApiError(400, error.message);
+    return {
+      message: 'If an account exists for that email, a password reset link was sent.',
+      smtp_configured: true,
+      dev_reset_url: null as string | null,
+    };
+  },
+
+  resetPassword: async (_token: string, new_password: string) => {
+    assertConfigured();
+    const { error } = await supabase.auth.updateUser({ password: new_password });
+    if (error) throw new ApiError(400, error.message);
+    return { reset: true };
+  },
+
+  changePassword: async (_current_password: string, new_password: string) => {
+    assertConfigured();
+    const { data, error } = await supabase.auth.updateUser({ password: new_password });
+    if (error) throw new ApiError(400, error.message);
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (data.user) {
+      await supabase.from('activity_events').insert({
+        user_id: data.user.id,
+        event_type: 'auth',
+        application: 'Workspace',
+        title: 'Password updated',
+        detail: 'Account password changed via Supabase Auth.',
+        status: 'verified',
+      });
+    }
+    return { changed: true, access_token: sessionData.session?.access_token ?? '' };
+  },
+
+  githubStart: async () => {
+    assertConfigured();
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'github',
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback`,
+        scopes: 'read:user user:email',
+      },
+    });
+    if (error) throw new ApiError(400, error.message);
+    return { authorize_url: data.url ?? '', state: 'supabase_pkce' };
+  },
+
+  githubCallback: async (code: string, _state: string) => {
+    assertConfigured();
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    if (error || !data.session) {
+      throw new ApiError(400, error?.message ?? 'GitHub OAuth callback failed.');
+    }
+    const username =
+      (data.user?.user_metadata?.user_name as string | undefined) ?? 'github-user';
+    return { access_token: data.session.access_token, github_username: username };
+  },
+
+  completeOnboarding: async () => {
+    const uid = await requireUserId();
+    await supabase.from('profiles').update({ onboarding_completed: true }).eq('id', uid);
+    return { onboarding_completed: true };
+  },
+
+  listProjects: async (): Promise<{ projects: BackendProject[] }> => {
+    await requireUserId();
+    const { data, error } = await supabase
+      .from('projects')
+      .select('*')
+      .order('last_synced_at', { ascending: false, nullsFirst: false });
+    if (error) throw new ApiError(500, error.message);
+    return {
+      projects: (data ?? []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        full_name: p.full_name,
+        owner: p.owner,
+        default_branch: p.default_branch,
+        language: p.language,
+        visibility: p.visibility,
+        description: p.description,
+        html_url: p.html_url,
+        stars_count: p.stars_count,
+        open_issues_count: p.open_issues_count,
+        source: p.source,
+        last_synced_at: toEpochSeconds(p.last_synced_at),
+      })),
+    };
+  },
+
+  importPublicRepo: async (target: string) => {
+    return invokeFunction<{ imported: number; project_id?: string }>('github-sync', {
+      action: 'import',
+      target,
+      window_days: 30,
+    });
+  },
+
+  syncProject: async (projectId: string, days: number) => {
+    return invokeFunction<{ synced: boolean }>('github-sync', {
+      action: 'sync',
+      project_id: projectId,
+      window_days: days,
+    });
+  },
+
+  deleteProject: async (projectId: string) => {
+    await requireUserId();
+    const { error } = await supabase.from('projects').delete().eq('id', projectId);
+    if (error) throw new ApiError(500, error.message);
+    return { status: 'deleted' };
+  },
+
+  projectIntelligence: async (projectId: string) => {
+    return invokeFunction<RepoIntelligenceResponse>('github-intelligence', {
+      project_id: projectId,
+    });
+  },
+
+  analytics: async (days: number, projectId?: string): Promise<AnalyticsResponse> => {
+    await requireUserId();
+    const [ghRes, projRes, wfRes, snapRes] = await Promise.all([
+      supabase.from('github_connections').select('github_username').maybeSingle(),
+      projectId
+        ? supabase.from('projects').select('id').eq('id', projectId)
+        : supabase.from('projects').select('id'),
+      supabase.from('workflows').select('status'),
+      projectId
+        ? supabase
+            .from('repo_snapshots')
+            .select('project_id, payload, fetched_at')
+            .eq('window_days', days)
+            .eq('project_id', projectId)
+        : supabase
+            .from('repo_snapshots')
+            .select('project_id, payload, fetched_at')
+            .eq('window_days', days),
+    ]);
+
+    const wfCounts: Record<string, number> = {
+      total: wfRes.data?.length ?? 0,
+      draft: 0,
+      pending: 0,
+      running: 0,
+      needs_review: 0,
+      waiting_approval: 0,
+      verified: 0,
+      failed: 0,
+      blocked: 0,
+      stale: 0,
+    };
+    for (const row of wfRes.data ?? []) {
+      if (row.status in wfCounts) wfCounts[row.status] += 1;
+    }
+
+    const snapshots = snapRes.data ?? [];
+    if (snapshots.length === 0) {
+      return {
+        data_status: ghRes.data ? 'sync_required' : 'no_github_data',
+        github_connected: Boolean(ghRes.data),
+        github_username: ghRes.data?.github_username ?? null,
+        window_days: days,
+        selected_project_id: projectId ?? null,
+        repositories_count: projRes.data?.length ?? 0,
+        summary: null,
+        daily_series: [],
+        heatmap: [],
+        languages: [],
+        repository_health: [],
+        workflow_health: wfCounts,
+        ai_usage: null,
+        last_synced_at: null,
+      };
+    }
+
+    const totals = {
+      commits: 0,
+      open_prs: 0,
+      merged_prs: 0,
+      closed_prs: 0,
+      open_issues: 0,
+      closed_issues: 0,
+      stars: 0,
+      forks: 0,
+    };
+    const dailyMap = new Map<string, { date: string; commits: number; prs: number; issues: number }>();
+    const langBytes: Record<string, number> = {};
+    const repoHealth: AnalyticsResponse['repository_health'] = [];
+    let latestSync = 0;
+
+    for (const snap of snapshots) {
+      const p = snap.payload as Record<string, unknown>;
+      latestSync = Math.max(latestSync, toEpochSeconds(snap.fetched_at) ?? 0);
+      totals.commits += Number(p.commits_count ?? 0);
+      totals.open_prs += Number(p.open_prs_count ?? 0);
+      totals.merged_prs += Number(p.merged_prs_count ?? 0);
+      totals.closed_prs += Number(p.closed_prs_count ?? 0);
+      totals.open_issues += Number(p.open_issues_count ?? 0);
+      totals.closed_issues += Number(p.closed_issues_count ?? 0);
+      totals.stars += Number(p.stars_count ?? 0);
+      totals.forks += Number(p.forks_count ?? 0);
+
+      for (const pt of (p.daily_series as Array<{ date: string; commits: number; prs: number; issues: number }>) ?? []) {
+        const b = dailyMap.get(pt.date) ?? { date: pt.date, commits: 0, prs: 0, issues: 0 };
+        b.commits += Number(pt.commits ?? 0);
+        b.prs += Number(pt.prs ?? 0);
+        b.issues += Number(pt.issues ?? 0);
+        dailyMap.set(pt.date, b);
+      }
+
+      for (const [lang, bytes] of Object.entries((p.languages as Record<string, number>) ?? {})) {
+        langBytes[lang] = (langBytes[lang] ?? 0) + Number(bytes ?? 0);
+      }
+
+      const h = (p.health as Record<string, unknown>) ?? {};
+      repoHealth.push({
+        project_id: snap.project_id,
+        full_name: String(p.full_name ?? ''),
+        score: Number(h.score ?? 0),
+        has_description: Boolean(h.has_description),
+        has_license: Boolean(h.has_license),
+        recent_activity: Boolean(h.recent_activity),
+        pushed_at: (h.pushed_at as string | null) ?? null,
+      });
+    }
+
+    const totalBytes = Object.values(langBytes).reduce((a, b) => a + b, 0) || 1;
+    const languages = Object.entries(langBytes)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([language, bytes]) => ({
+        language,
+        bytes,
+        share: Math.round((bytes / totalBytes) * 1000) / 10,
+      }));
+
+    const dailySorted = Array.from(dailyMap.keys())
+      .sort()
+      .map((k) => dailyMap.get(k)!);
+
+    return {
+      data_status: 'live',
+      github_connected: Boolean(ghRes.data),
+      github_username: ghRes.data?.github_username ?? null,
+      window_days: days,
+      selected_project_id: projectId ?? null,
+      repositories_count: projRes.data?.length ?? 0,
+      summary: totals,
+      daily_series: dailySorted,
+      heatmap: dailySorted.map((d) => ({ date: d.date, count: d.commits + d.prs + d.issues })),
+      languages,
+      repository_health: repoHealth,
+      workflow_health: wfCounts,
+      ai_usage: null,
+      last_synced_at: latestSync || null,
+    };
+  },
+
+  listConnections: async () => {
+    await requireUserId();
+    const { data } = await supabase
+      .from('github_connections')
+      .select('github_username, scopes, connected_at')
+      .maybeSingle();
+    return {
+      connections: [
+        {
+          id: 'github',
+          name: 'GitHub',
+          status: data?.github_username ? 'connected' : 'not_connected',
+          account_identity: data?.github_username ? `@${data.github_username}` : null,
+          scopes: (data?.scopes as string[]) ?? ['read:user', 'user:email'],
+          oauth_configured: true,
+        },
+        {
+          id: 'issue_tracker',
+          name: 'Issue Tracker (Linear)',
+          status: 'not_connected',
+          account_identity: null,
+          scopes: ['issues:read', 'comments:create (approval gated)'],
+          oauth_configured: false,
+        },
+      ],
+    };
+  },
+
+  disconnectGithub: async () => {
+    const uid = await requireUserId();
+    await supabase.from('github_connections').delete().eq('user_id', uid);
+    await supabase.from('activity_events').insert({
+      user_id: uid,
+      application: 'GitHub',
+      event_type: 'connection',
+      title: 'GitHub disconnected',
+      detail: 'Removed GitHub connection record from workspace.',
+      status: 'pending',
+    });
+    return { status: 'disconnected' };
+  },
+
+  listActivity: async () => {
+    await requireUserId();
+    const { data, error } = await supabase
+      .from('activity_events')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) throw new ApiError(500, error.message);
+    return {
+      events: (data ?? []).map((e) => ({
+        id: e.id,
+        project_name: e.project_name,
+        workflow_id: e.workflow_id,
+        application: e.application,
+        event_type: e.event_type,
+        title: e.title,
+        detail: e.detail,
+        status: e.status,
+        created_at: toEpochSeconds(e.created_at) ?? 0,
+      })),
+    };
+  },
+
+  saveSettings: async (payload: Partial<BackendSettings>) => {
+    const uid = await requireUserId();
+    const { data, error } = await supabase
+      .from('user_settings')
+      .upsert({ user_id: uid, ...payload }, { onConflict: 'user_id' })
+      .select('*')
+      .single();
+    if (error) throw new ApiError(500, error.message);
+    return { settings: data as BackendSettings };
+  },
+
+  listWorkflows: async () => {
+    await requireUserId();
+    const { data, error } = await supabase
+      .from('workflows')
+      .select('*, workflow_steps(*)')
+      .order('updated_at', { ascending: false });
+    if (error) throw new ApiError(500, error.message);
+    return {
+      workflows: (data ?? []).map((wf) => ({
+        id: wf.id as string,
+        project_id: (wf.project_id as string | null) ?? null,
+        title: wf.title as string,
+        prompt: wf.prompt as string,
+        status: wf.status as string,
+        recipe_id: (wf.recipe_id as string | null) ?? null,
+        ai_mode: wf.ai_mode as string,
+        steps: Array.isArray(wf.workflow_steps) ? wf.workflow_steps : [],
+        created_at: toEpochSeconds(wf.created_at as string) ?? 0,
+        updated_at: toEpochSeconds(wf.updated_at as string) ?? 0,
+      })),
+    };
+  },
+
+  createWorkflow: async (payload: {
+    title: string;
+    prompt: string;
+    project_id?: string | null;
+    recipe_id?: string | null;
+    ai_mode?: string;
+    status?: string;
+    steps?: unknown[];
+  }) => {
+    const uid = await requireUserId();
+    const { data: wsRows } = await supabase
+      .from('workspaces')
+      .select('id')
+      .eq('owner_user_id', uid)
+      .order('created_at', { ascending: true })
+      .limit(1);
+    const workspaceId = wsRows?.[0]?.id;
+    if (!workspaceId) throw new ApiError(400, 'Workspace not found.');
+
+    const { data: wf, error } = await supabase
+      .from('workflows')
+      .insert({
+        user_id: uid,
+        workspace_id: workspaceId,
+        project_id: payload.project_id ?? null,
+        title: payload.title,
+        prompt: payload.prompt,
+        recipe_id: payload.recipe_id ?? null,
+        ai_mode: payload.ai_mode ?? 'manual_chatbot',
+        status: payload.status ?? 'draft',
+      })
+      .select('id, status, created_at')
+      .single();
+    if (error || !wf) throw new ApiError(500, error?.message ?? 'Failed to save workflow.');
+
+    // Persist normalized workflow_steps rows for selective retry & revisions
+    const rawSteps = (payload.steps ?? []) as WorkflowStep[];
+    if (rawSteps.length > 0) {
+      await supabase.from('workflow_steps').insert(
+        rawSteps.map((s) => ({
+          workflow_id: wf.id,
+          user_id: uid,
+          step_key: s.id,
+          step_order: s.order,
+          title: s.title,
+          description: s.description,
+          app: s.app,
+          operation_type: s.operationType,
+          operation_category: s.operationCategory,
+          target_record: s.targetRecord,
+          required_permissions: s.requiredPermissions,
+          parameters: s.parameters,
+          dependency_keys: s.dependencyIds,
+          status: s.status,
+          approval_state: s.approvalState,
+          instruction: s.instruction,
+          result_summary: s.resultSummary,
+          result_detail: s.resultDetail,
+          source_evidence: s.sourceEvidence,
+          error_message: s.errorMessage ?? null,
+          stale_reason: s.staleReason ?? null,
+          revision: s.revision,
+          attempt: s.attempt,
+          idempotency_key: s.idempotencyKey ?? null,
+          has_completed_external_write: Boolean(s.hasCompletedExternalWrite),
+          uncertain_outcome: Boolean(s.uncertainOutcome),
+          uncertain_reason: s.uncertainReason ?? null,
+        }))
+      );
+    }
+
+    await supabase.from('activity_events').insert({
+      user_id: uid,
+      workspace_id: workspaceId,
+      workflow_id: wf.id,
+      application: 'Workspace',
+      event_type: 'workflow',
+      title: `Created workflow: ${payload.title}`,
+      detail: `${rawSteps.length} step(s) saved to Supabase Postgres.`,
+      status: payload.status ?? 'draft',
+    });
+
+    return {
+      id: wf.id as string,
+      status: wf.status as string,
+      created_at: toEpochSeconds(wf.created_at as string) ?? 0,
+    };
+  },
+
+  updateWorkflow: async (workflowId: string, payload: { status?: string; steps?: WorkflowPlan['steps'] }) => {
+    await requireUserId();
+    if (payload.status) {
+      await supabase.from('workflows').update({ status: payload.status }).eq('id', workflowId);
+    }
+    return { id: workflowId, status: payload.status ?? 'draft' };
+  },
+
+  deleteWorkflow: async (workflowId: string) => {
+    await requireUserId();
+    const { error } = await supabase.from('workflows').delete().eq('id', workflowId);
+    if (error) throw new ApiError(500, error.message);
+    return { status: 'deleted' };
+  },
 };

@@ -1,165 +1,236 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { Info } from 'lucide-react';
-import {
-  DEMO_USER,
-  DEMO_WORKSPACES,
-  INITIAL_DEMO_NOTIFICATIONS,
-} from './data/demoWorkspaceData';
-import type { NotificationItem, ThemeMode } from './types/domain';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { GlobalCursorMotion } from './components/motion/GlobalCursorMotion';
-import { authApi } from './services/authApi';
-import { AppShell } from './components/shell/AppShell';
-import { OverviewPage } from './pages/OverviewPage';
-import { AnalyticsPage } from './pages/AnalyticsPage';
-import { ProjectsPage } from './pages/ProjectsPage';
-import { ProjectAssistantPage } from './pages/ProjectAssistantPage';
-import { CommandCenterPage } from './pages/CommandCenterPage';
-import { WorkflowsPage } from './pages/WorkflowsPage';
-import { ConnectionsPage } from './pages/ConnectionsPage';
-import { ActivityPage } from './pages/ActivityPage';
-import { SettingsPage } from './pages/SettingsPage';
+import { AppShell, type ActiveRepoContext } from './components/shell/AppShell';
+import { HomePage } from './pages/HomePage';
 import {
-  AuthCallbackPage,
-  ForgotPasswordPage,
-  LoginPage,
-  OnboardingPage,
-  SignupPage,
-  VerifyEmailPage,
-} from './pages/auth/AuthPages';
+  DEMO_PROJECTS,
+  SANDBOX_RECENT_FILES,
+} from './data/demoWorkspaceData';
+import { authApi, type BackendProject } from './services/authApi';
+import { buildDemoWorkflowPlan } from './services/demoPlanGenerator';
+import {
+  appendLocalAudit,
+  loadLocalWorkflow,
+  saveLocalWorkflow,
+} from './services/localWorkspaceStore';
+import type { AIModeId, WorkflowPlan } from './types/domain';
 
-const THEME_STORAGE_KEY = 'reposathi_theme_lumina';
-
-function getInitialTheme(): ThemeMode {
-  try {
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'light' || saved === 'dark') return saved;
-  } catch {
-    // Ignore storage errors
-  }
-  return 'light'; // Lavender Lumina Light is the default identity
-}
+const ProjectsPage = lazy(() =>
+  import('./pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage }))
+);
+const WorkflowsPage = lazy(() =>
+  import('./pages/WorkflowsPage').then((m) => ({ default: m.WorkflowsPage }))
+);
+const IntegrationsPage = lazy(() =>
+  import('./pages/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage }))
+);
+const AIModelsPage = lazy(() =>
+  import('./pages/AIModelsPage').then((m) => ({ default: m.AIModelsPage }))
+);
+const LoginPage = lazy(() =>
+  import('./pages/AuthPage').then((m) => ({ default: m.LoginPage }))
+);
+const SignupPage = lazy(() =>
+  import('./pages/AuthPage').then((m) => ({ default: m.SignupPage }))
+);
+const AuthCallbackPage = lazy(() =>
+  import('./pages/AuthPage').then((m) => ({ default: m.AuthCallbackPage }))
+);
 
 function AppRoutes() {
-  const { user: authUser, settings: remoteSettings } = useAuth();
-  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
-  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(DEMO_WORKSPACES[0].id);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(
-    INITIAL_DEMO_NOTIFICATIONS
-  );
+  const { user, backendOnline } = useAuth();
+  const [projects, setProjects] = useState<BackendProject[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [branchOverride, setBranchOverride] = useState<string | null>(null);
+  const [aiMode, setAiMode] = useState<AIModeId>('local_ollama');
+  const [ollamaOnline, setOllamaOnline] = useState<boolean | null>(null);
+  const [workflow, setWorkflow] = useState<WorkflowPlan>(() => loadLocalWorkflow());
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
 
-  useEffect(() => {
-    if (remoteSettings?.theme === 'light' || remoteSettings?.theme === 'dark') {
-      setTheme(remoteSettings.theme);
-    }
-  }, [remoteSettings?.theme]);
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [theme]);
-
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    window.setTimeout(() => {
-      setToast((prev) => (prev === message ? null : prev));
-    }, 3200);
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3000);
   }, []);
 
-  const handleSetTheme = (next: ThemeMode) => {
-    setTheme(next);
-    if (authUser) {
-      void authApi.saveSettings({ theme: next }).catch(() => {});
+  const refreshProjects = useCallback(async () => {
+    if (!user || !backendOnline) {
+      setProjects([]);
+      return;
     }
+    try {
+      const res = await authApi.listProjects();
+      setProjects(res.projects);
+      setSelectedProjectId((prev) => prev ?? res.projects[0]?.id ?? null);
+    } catch {
+      // Ignore
+    }
+  }, [user, backendOnline]);
+
+  useEffect(() => {
+    void refreshProjects();
+  }, [refreshProjects]);
+
+  useEffect(() => {
+    saveLocalWorkflow(workflow);
+  }, [workflow]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    };
+  }, []);
+
+  const activeLiveProject = useMemo(
+    () => projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null,
+    [projects, selectedProjectId]
+  );
+
+  const repoContext: ActiveRepoContext = activeLiveProject
+    ? {
+        projectId: activeLiveProject.id,
+        displayName: activeLiveProject.name,
+        fullName: activeLiveProject.full_name,
+        branch: branchOverride ?? activeLiveProject.default_branch,
+        commitRef: 'HEAD',
+        branches: Array.from(new Set([activeLiveProject.default_branch, 'develop'])),
+        recentFiles: SANDBOX_RECENT_FILES,
+        isLive: true,
+      }
+    : {
+        projectId: null,
+        displayName: DEMO_PROJECTS[0].name,
+        fullName: DEMO_PROJECTS[0].repository,
+        branch: branchOverride ?? DEMO_PROJECTS[0].defaultBranch,
+        commitRef: DEMO_PROJECTS[0].lastCommitRef,
+        branches: ['main', 'develop'],
+        recentFiles: SANDBOX_RECENT_FILES,
+        isLive: false,
+      };
+
+  const handleRunPrompt = (promptText: string, attachedFiles: string[]) => {
+    const plan = buildDemoWorkflowPlan({
+      prompt: promptText,
+      project: {
+        ...DEMO_PROJECTS[0],
+        name: repoContext.displayName,
+        repository: repoContext.fullName,
+        defaultBranch: repoContext.branch,
+        lastCommitRef: repoContext.commitRef,
+      },
+      aiMode,
+      selectedApps: ['github', 'issue_tracker'],
+    });
+    if (attachedFiles.length > 0) {
+      plan.title = `${promptText.slice(0, 36)}${promptText.length > 36 ? '…' : ''}`;
+    } else {
+      plan.title = promptText.slice(0, 42) + (promptText.length > 42 ? '…' : '');
+    }
+    setWorkflow(plan);
+    appendLocalAudit({
+      eventType: 'plan',
+      application: 'Workspace',
+      title: `Created workflow: ${plan.title}`,
+      detail: `${plan.steps.length} editable steps generated.`,
+      status: 'pending',
+      workflowId: plan.id,
+    });
+    if (user && backendOnline) {
+      void authApi
+        .createWorkflow({
+          title: plan.title,
+          prompt: plan.prompt,
+          project_id: repoContext.projectId,
+          ai_mode: aiMode,
+          status: 'needs_review',
+          steps: plan.steps,
+        })
+        .catch(() => {});
+    }
+    showToast('Workflow created.');
   };
 
   return (
     <>
-      <Routes>
-        {/* Real Authentication & Onboarding Routes */}
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/verify-email" element={<VerifyEmailPage />} />
-        <Route path="/auth/callback" element={<AuthCallbackPage />} />
-        <Route path="/onboarding" element={<OnboardingPage />} />
+      <Suspense
+        fallback={
+          <div className="flex h-screen items-center justify-center text-xs text-slate-500">
+            Loading...
+          </div>
+        }
+      >
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+          <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
-        {/* Main Application Shell */}
-        <Route
-          element={
-            <AppShell
-              workspaces={DEMO_WORKSPACES}
-              activeWorkspaceId={activeWorkspaceId}
-              onChangeWorkspace={(id) => {
-                setActiveWorkspaceId(id);
-                showToast('Switched workspace.');
-              }}
-              theme={theme}
-              onToggleTheme={() => handleSetTheme(theme === 'light' ? 'dark' : 'light')}
-              notifications={notifications}
-              onMarkAllRead={() =>
-                setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
-              }
-              user={DEMO_USER}
-            />
-          }
-        >
-          <Route index element={<Navigate to="/overview" replace />} />
-          <Route path="/overview" element={<OverviewPage activeWorkspaceId={activeWorkspaceId} />} />
-          <Route path="/analytics" element={<AnalyticsPage />} />
-          <Route path="/projects" element={<ProjectsPage onToast={showToast} />} />
-          <Route path="/project-assistant" element={<ProjectAssistantPage />} />
           <Route
-            path="/command-center"
             element={
-              <CommandCenterPage
-                activeWorkspaceId={activeWorkspaceId}
-                onChangeWorkspace={setActiveWorkspaceId}
-                onToast={showToast}
-              />
-            }
-          />
-          <Route path="/workflows" element={<WorkflowsPage />} />
-          <Route path="/connections" element={<ConnectionsPage onToast={showToast} />} />
-          <Route path="/activity" element={<ActivityPage />} />
-          <Route
-            path="/settings"
-            element={
-              <SettingsPage
-                theme={theme}
-                onSetTheme={(mode) => {
-                  handleSetTheme(mode);
-                  showToast(`Switched to ${mode} theme.`);
+              <AppShell
+                repoContext={repoContext}
+                projects={projects}
+                onSelectProject={(id) => {
+                  setSelectedProjectId(id);
+                  setBranchOverride(null);
                 }}
-                activeWorkspaceId={activeWorkspaceId}
-                onToast={showToast}
+                onSelectBranch={setBranchOverride}
+                ollamaOnline={ollamaOnline}
               />
             }
-          />
-          <Route path="*" element={<Navigate to="/overview" replace />} />
-        </Route>
-      </Routes>
+          >
+            <Route
+              index
+              element={
+                <HomePage
+                  repoContext={repoContext}
+                  aiMode={aiMode}
+                  onChangeAIMode={setAiMode}
+                  onRunPrompt={handleRunPrompt}
+                />
+              }
+            />
+            <Route
+              path="/projects"
+              element={
+                <ProjectsPage
+                  onProjectsChanged={() => void refreshProjects()}
+                  onSelectProject={setSelectedProjectId}
+                  onToast={showToast}
+                />
+              }
+            />
+            <Route
+              path="/workflows"
+              element={
+                <WorkflowsPage
+                  workflow={workflow}
+                  onUpdateWorkflow={setWorkflow}
+                  onToast={showToast}
+                />
+              }
+            />
+            <Route path="/integrations" element={<IntegrationsPage onToast={showToast} />} />
+            <Route
+              path="/ai-models"
+              element={
+                <AIModelsPage
+                  aiMode={aiMode}
+                  onChangeAIMode={setAiMode}
+                  ollamaOnline={ollamaOnline}
+                  onOllamaStatus={setOllamaOnline}
+                />
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </Suspense>
 
       {toast && (
-        <div role="status" aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-50">
-          <div
-            className="inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium"
-            style={{
-              backgroundColor: 'var(--rs-bg-panel)',
-              borderColor: 'var(--rs-gold-border)',
-              color: 'var(--rs-text-primary)',
-              boxShadow: 'var(--rs-shadow-popover)',
-            }}
-          >
-            <Info className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--rs-accent)' }} />
-            <span>{toast}</span>
-          </div>
+        <div role="status" className="pointer-events-none fixed right-5 bottom-5 z-50 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-900 shadow-lg">
+          {toast}
         </div>
       )}
     </>
@@ -169,7 +240,6 @@ function AppRoutes() {
 export default function App() {
   return (
     <AuthProvider>
-      <GlobalCursorMotion />
       <BrowserRouter>
         <AppRoutes />
       </BrowserRouter>

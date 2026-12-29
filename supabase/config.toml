@@ -1,0 +1,7 @@
+project_id = "ymmtaeltfnybgqqatkpo"
+
+[functions.github-sync]
+verify_jwt = false
+
+[functions.github-intelligence]
+verify_jwt = false

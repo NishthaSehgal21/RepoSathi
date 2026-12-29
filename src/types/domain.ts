@@ -138,6 +138,18 @@ export interface StepRevisionRecord {
   note?: string;
 }
 
+export interface ActionReceipt {
+  actionId: string;
+  app: IntegrationAppId;
+  operation: string;
+  targetRecord: string;
+  objectId: string;
+  idempotencyKey: string;
+  executedAt: string;
+  readbackVerified: boolean;
+  note: string;
+}
+
 export interface WorkflowStep {
   id: string;
   order: number;
@@ -163,6 +175,10 @@ export interface WorkflowStep {
   attempt: number;
   previousRevisions: StepRevisionRecord[];
   hasCompletedExternalWrite?: boolean;
+  idempotencyKey?: string;
+  uncertainOutcome?: boolean;
+  uncertainReason?: string;
+  receipt?: ActionReceipt;
   isDemo: true;
 }
 
