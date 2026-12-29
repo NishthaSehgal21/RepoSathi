@@ -1,573 +1,336 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams, Link } from 'react-router-dom';
 import {
-  ChevronDown,
-  ChevronRight,
   FileCode2,
   Folder,
-  FolderOpen,
+  Loader2,
   Search,
-  Send,
-  Sparkles,
-  BookOpen,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  Network,
 } from 'lucide-react';
-import { DEMO_PROJECTS } from '../data/demoWorkspaceData';
 import {
-  DEMO_REPO_TREE,
-  INITIAL_ASSISTANT_MESSAGES,
-  type DemoAssistantMessage,
-  type RepoTreeNode,
-} from '../data/demoScreensData';
-import { DemoBadge } from '../components/ui/DemoBadge';
-
-function flattenFiles(nodes: RepoTreeNode[]): RepoTreeNode[] {
-  const out: RepoTreeNode[] = [];
-  for (const node of nodes) {
-    if (node.kind === 'file') out.push(node);
-    if (node.children) out.push(...flattenFiles(node.children));
-  }
-  return out;
-}
-
-const SUGGESTED_QUESTIONS = [
-  'Explain this repository',
-  'Find dependencies',
-  'Explain cookieConfig.ts',
-  'Understand API routes',
-];
+  authApi,
+  type BackendProject,
+  type RepoIntelligenceResponse,
+} from '../services/authApi';
+import { useAuth } from '../context/AuthContext';
 
 export function ProjectAssistantPage() {
-  const [projectId, setProjectId] = useState(DEMO_PROJECTS[0].id);
+  const { user, backendOnline } = useAuth();
+  const [searchParams] = useSearchParams();
+  const initialProject = searchParams.get('project') ?? '';
+
+  const [projects, setProjects] = useState<BackendProject[]>([]);
+  const [projectId, setProjectId] = useState(initialProject);
+  const [intel, setIntel] = useState<RepoIntelligenceResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [expanded, setExpanded] = useState<Set<string>>(
-    () => new Set(['dir-src', 'dir-auth', 'dir-routes', 'dir-tests'])
-  );
-  const allFiles = useMemo(() => flattenFiles(DEMO_REPO_TREE), []);
-  const [selectedPath, setSelectedPath] = useState('src/auth/cookieConfig.ts');
-  const [centerTab, setCenterTab] = useState<'code' | 'structure' | 'routes'>('code');
-  const [mobilePane, setMobilePane] = useState<'explorer' | 'code' | 'assistant'>('code');
-  const [messages, setMessages] = useState<DemoAssistantMessage[]>(
-    INITIAL_ASSISTANT_MESSAGES
-  );
-  const [question, setQuestion] = useState('');
+  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
 
-  const activeProject =
-    DEMO_PROJECTS.find((p) => p.id === projectId) ?? DEMO_PROJECTS[0];
-  const selectedFile =
-    allFiles.find((f) => f.path === selectedPath) ?? allFiles[0];
+  const loadProjects = useCallback(async () => {
+    if (!backendOnline || !user) return;
+    try {
+      const res = await authApi.listProjects();
+      setProjects(res.projects);
+      if (!projectId && res.projects[0]) setProjectId(res.projects[0].id);
+    } catch {
+      // Handled cleanly below
+    }
+  }, [backendOnline, user, projectId]);
 
-  const toggleFolder = (id: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
+  useEffect(() => {
+    void loadProjects();
+  }, [loadProjects]);
 
-  const submitQuestion = (text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    const userMsg: DemoAssistantMessage = {
-      id: `u_${Date.now()}`,
-      role: 'user',
-      content: trimmed,
-      isSample: true,
-    };
-    const replyMsg: DemoAssistantMessage = {
-      id: `a_${Date.now() + 1}`,
-      role: 'assistant',
-      content: `SAMPLE DEMO RESPONSE (no live AI model called): Previewing context for "${selectedFile.path}". ${selectedFile.summary ?? 'Connect GitHub and a backend AI provider for live codebase answers.'}`,
-      citations: [selectedFile.path],
-      isSample: true,
-    };
-    setMessages((prev) => [...prev, userMsg, replyMsg]);
-    setQuestion('');
-  };
+  useEffect(() => {
+    if (!backendOnline || !user || !projectId) return;
+    setLoading(true);
+    setError(null);
+    authApi
+      .projectIntelligence(projectId)
+      .then((res) => {
+        setIntel(res);
+        setSelectedFile(res.analyzed_files[0] ?? res.nodes[0]?.path ?? null);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Unable to fetch repository intelligence.');
+        setIntel(null);
+      })
+      .finally(() => setLoading(false));
+  }, [backendOnline, user, projectId]);
 
-  const renderTree = (nodes: RepoTreeNode[], depth = 0) => {
+  const filteredNodes = useMemo(() => {
+    if (!intel) return [];
     const q = search.trim().toLowerCase();
-    return nodes.map((node) => {
-      if (node.kind === 'folder') {
-        const isOpen = expanded.has(node.id);
-        const childMatches =
-          !q ||
-          flattenFiles(node.children ?? []).some((f) =>
-            f.path.toLowerCase().includes(q)
-          );
-        if (!childMatches) return null;
+    return intel.nodes
+      .filter((n) => !q || n.path.toLowerCase().includes(q))
+      .slice(0, 160);
+  }, [intel, search]);
 
-        return (
-          <div key={node.id}>
-            <button
-              type="button"
-              onClick={() => toggleFolder(node.id)}
-              style={{
-                paddingLeft: `${depth * 12 + 8}px`,
-                color: 'var(--rs-text-secondary)',
-              }}
-              className="rs-focus-ring rs-nav-item flex h-7 w-full items-center gap-1.5 rounded-md pr-2 text-left text-xs cursor-pointer"
-            >
-              {isOpen ? (
-                <ChevronDown className="h-3 w-3 shrink-0" />
-              ) : (
-                <ChevronRight className="h-3 w-3 shrink-0" />
-              )}
-              {isOpen ? (
-                <FolderOpen className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--rs-accent)' }} />
-              ) : (
-                <Folder className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--rs-text-muted)' }} />
-              )}
-              <span className="truncate font-medium">{node.name}</span>
-            </button>
-            {isOpen && node.children && renderTree(node.children, depth + 1)}
-          </div>
-        );
-      }
+  // Compute deterministic circular/layered coordinates for real dependency edges
+  const graphNodes = useMemo(() => {
+    if (!intel) return [];
+    const files = intel.analyzed_files.slice(0, 14);
+    const cols = Math.max(2, Math.ceil(Math.sqrt(files.length)));
+    return files.map((path, i) => ({
+      path,
+      label: path.split('/').pop() ?? path,
+      x: 110 + (i % cols) * 190,
+      y: 70 + Math.floor(i / cols) * 110,
+    }));
+  }, [intel]);
 
-      if (q && !node.path.toLowerCase().includes(q)) return null;
-      const active = node.path === selectedFile.path;
-      return (
-        <button
-          key={node.id}
-          type="button"
-          onClick={() => {
-            setSelectedPath(node.path);
-            setMobilePane('code');
-          }}
-          style={{
-            paddingLeft: `${depth * 12 + 22}px`,
-            backgroundColor: active ? 'var(--rs-accent-soft)' : 'transparent',
-            color: active ? 'var(--rs-text-primary)' : 'var(--rs-text-secondary)',
-          }}
-          className="rs-focus-ring rs-nav-item flex h-7 w-full items-center gap-1.5 rounded-md pr-2 text-left text-xs cursor-pointer"
-        >
-          <FileCode2
-            className="h-3.5 w-3.5 shrink-0"
-            style={{ color: active ? 'var(--rs-accent)' : 'var(--rs-text-muted)' }}
-          />
-          <span className="font-mono-code truncate text-[11px]">{node.name}</span>
-        </button>
-      );
-    });
-  };
+  const nodeByPath = useMemo(
+    () => new Map(graphNodes.map((n) => [n.path, n])),
+    [graphNodes]
+  );
 
-  const codeLines = (selectedFile.sampleCode ?? '').split('\n');
+  // Impact analysis: files that import the selected file (reverse dependencies)
+  const impactedBySelected = useMemo(() => {
+    if (!intel || !selectedFile) return [];
+    return intel.edges.filter((e) => e.target === selectedFile).map((e) => e.source);
+  }, [intel, selectedFile]);
+
+  const selectedImports = useMemo(() => {
+    if (!intel || !selectedFile) return [];
+    return intel.imports_by_file[selectedFile] ?? [];
+  }, [intel, selectedFile]);
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      {/* Mobile / Tablet Pane Switcher */}
+      {/* Top Studio Bar */}
       <div
-        className="flex shrink-0 border-b px-3 py-2 xl:hidden"
-        style={{
-          backgroundColor: 'var(--rs-bg-panel)',
-          borderColor: 'var(--rs-border-subtle)',
-        }}
+        className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2.5"
+        style={{ backgroundColor: 'var(--rs-bg-panel)', borderColor: 'var(--rs-border-default)' }}
       >
-        <div
-          role="tablist"
-          aria-label="Codebase studio panels"
-          className="grid w-full grid-cols-3 gap-1 rounded-lg border p-0.5"
-          style={{
-            backgroundColor: 'var(--rs-bg-input)',
-            borderColor: 'var(--rs-border-default)',
-          }}
-        >
-          {(
-            [
-              { id: 'explorer', label: 'Explorer' },
-              { id: 'code', label: 'Code' },
-              { id: 'assistant', label: 'Assistant' },
-            ] as const
-          ).map((tab) => {
-            const active = mobilePane === tab.id;
-            return (
-              <button
-                key={tab.id}
-                role="tab"
-                type="button"
-                aria-selected={active}
-                onClick={() => setMobilePane(tab.id)}
-                className="rs-focus-ring h-8 rounded-md border px-2 text-xs font-medium cursor-pointer"
-                style={{
-                  backgroundColor: active ? 'var(--rs-accent-soft)' : 'transparent',
-                  borderColor: active ? 'var(--rs-accent-border)' : 'transparent',
-                  color: active ? 'var(--rs-text-primary)' : 'var(--rs-text-secondary)',
-                }}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="flex items-center gap-2.5">
+          <Network className="h-4 w-4" style={{ color: 'var(--rs-accent)' }} />
+          <span className="font-display text-lg" style={{ color: 'var(--rs-text-primary)' }}>
+            Repository Intelligence
+          </span>
+          {projects.length > 0 && (
+            <select
+              aria-label="Select repository"
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+              className="rs-input h-8 rounded-lg border px-2.5 text-xs font-medium cursor-pointer"
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.full_name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button type="button" onClick={() => setZoom((z) => Math.max(0.6, z - 0.15))} aria-label="Zoom out" className="rs-icon-btn h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer">
+            <ZoomOut className="h-3.5 w-3.5" />
+          </button>
+          <span className="tabular-nums-ui font-mono-code w-11 text-center text-[11px]" style={{ color: 'var(--rs-text-muted)' }}>
+            {Math.round(zoom * 100)}%
+          </span>
+          <button type="button" onClick={() => setZoom((z) => Math.min(1.6, z + 0.15))} aria-label="Zoom in" className="rs-icon-btn h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer">
+            <ZoomIn className="h-3.5 w-3.5" />
+          </button>
+          <button type="button" onClick={() => setZoom(1)} aria-label="Reset zoom" className="rs-icon-btn h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer">
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
 
-      {/* Three-Zone Codebase Intelligence Studio */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[260px_minmax(0,1fr)_350px]">
-        {/* LEFT — Repository Explorer */}
-        <aside
-          aria-label="Repository Explorer"
-          className={`flex min-h-0 flex-col border-r ${
-            mobilePane === 'explorer' ? 'flex' : 'hidden'
-          } xl:flex`}
-          style={{
-            backgroundColor: 'var(--rs-bg-panel)',
-            borderColor: 'var(--rs-border-subtle)',
-          }}
-        >
-          <div className="space-y-3 border-b p-3.5" style={{ borderColor: 'var(--rs-border-subtle)' }}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--rs-text-muted)' }}>
-                Repository Explorer
-              </span>
-              <DemoBadge />
+      {!user ? (
+        <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+          <Network className="h-8 w-8 opacity-60" style={{ color: 'var(--rs-accent)' }} />
+          <h3 className="font-display mt-3 text-2xl" style={{ color: 'var(--rs-text-primary)' }}>
+            Inspect real repository architecture
+          </h3>
+          <p className="mt-1 max-w-md text-xs" style={{ color: 'var(--rs-text-secondary)' }}>
+            Sign in and import a public or authorized GitHub repository to explore its real directory tree, import graph, and impact analysis.
+          </p>
+          <Link to="/signup" className="rs-btn-primary mt-4 inline-flex h-9 items-center rounded-xl border px-4 text-xs font-semibold">
+            Create Account
+          </Link>
+        </div>
+      ) : projects.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+          <p className="text-sm font-medium" style={{ color: 'var(--rs-text-primary)' }}>No repositories imported yet</p>
+          <Link to="/projects" className="rs-btn-accent-soft mt-3 inline-flex h-9 items-center rounded-xl border px-4 text-xs font-semibold">
+            Import a GitHub Repository
+          </Link>
+        </div>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[270px_minmax(0,1fr)_320px]">
+          {/* LEFT: Directory Tree */}
+          <aside className="flex h-full min-h-0 flex-col border-r" style={{ backgroundColor: 'var(--rs-bg-panel)', borderColor: 'var(--rs-border-default)' }}>
+            <div className="border-b p-3" style={{ borderColor: 'var(--rs-border-subtle)' }}>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2" style={{ color: 'var(--rs-text-muted)' }} />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search repository tree..."
+                  className="rs-input h-8 w-full rounded-lg border pr-2.5 pl-8 text-xs"
+                />
+              </div>
             </div>
-            <div className="relative">
-              <label htmlFor="studio-project-select" className="sr-only">
-                Active project
-              </label>
-              <select
-                id="studio-project-select"
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className="rs-input h-8 w-full appearance-none rounded-lg border pr-7 pl-2.5 text-xs font-medium cursor-pointer"
-              >
-                {DEMO_PROJECTS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.repository}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2"
-                style={{ color: 'var(--rs-text-muted)' }}
-              />
-            </div>
-
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2"
-                style={{ color: 'var(--rs-text-muted)' }}
-              />
-              <label htmlFor="studio-file-search" className="sr-only">
-                Search sample files
-              </label>
-              <input
-                id="studio-file-search"
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search sample files..."
-                className="rs-input h-8 w-full rounded-lg border pr-2.5 pl-8 text-xs"
-              />
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-2">{renderTree(DEMO_REPO_TREE)}</div>
-
-          <div
-            className="border-t p-3 text-[10px] leading-snug"
-            style={{
-              borderColor: 'var(--rs-border-subtle)',
-              color: 'var(--rs-text-muted)',
-            }}
-          >
-            Sample file tree for <span className="font-mono-code">{activeProject.repository}</span>. GitHub is not connected.
-          </div>
-        </aside>
-
-        {/* CENTER — Code & Context Workspace */}
-        <section
-          aria-label="Code and Context Workspace"
-          className={`flex min-h-0 min-w-0 flex-col overflow-hidden ${
-            mobilePane === 'code' ? 'flex' : 'hidden'
-          } xl:flex`}
-          style={{ backgroundColor: 'var(--rs-bg-canvas)' }}
-        >
-          <div
-            className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5"
-            style={{
-              backgroundColor: 'var(--rs-bg-panel)',
-              borderColor: 'var(--rs-border-subtle)',
-            }}
-          >
-            <div className="flex min-w-0 items-center gap-2">
-              <FileCode2 className="h-4 w-4 shrink-0" style={{ color: 'var(--rs-accent)' }} />
-              <span
-                className="font-mono-code truncate text-xs font-semibold"
-                style={{ color: 'var(--rs-text-primary)' }}
-              >
-                {selectedFile.path}
-              </span>
-              <DemoBadge label="Sample File" />
-            </div>
-
-            <div className="flex items-center gap-1 rounded-lg border p-0.5" style={{ backgroundColor: 'var(--rs-bg-input)', borderColor: 'var(--rs-border-default)' }}>
-              {(
-                [
-                  { id: 'code', label: 'Code Preview' },
-                  { id: 'structure', label: 'Symbols & Deps' },
-                  { id: 'routes', label: 'Routes & Docs' },
-                ] as const
-              ).map((t) => {
-                const active = centerTab === t.id;
+            <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+              {loading && (
+                <div className="flex items-center gap-2 p-3 text-xs" style={{ color: 'var(--rs-text-muted)' }}>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Fetching live GitHub tree...
+                </div>
+              )}
+              {error && <div className="p-3 text-xs" style={{ color: 'var(--rs-error)' }}>{error}</div>}
+              {filteredNodes.map((n) => {
+                const active = selectedFile === n.path;
                 return (
                   <button
-                    key={t.id}
+                    key={n.path}
                     type="button"
-                    onClick={() => setCenterTab(t.id)}
-                    className="rs-focus-ring h-7 rounded-md border px-2.5 text-[11px] font-medium cursor-pointer"
+                    onClick={() => n.type === 'file' && setSelectedFile(n.path)}
+                    className="rs-focus-ring rs-nav-item flex h-7 w-full items-center gap-1.5 rounded-lg px-2 text-left text-[11px] cursor-pointer"
                     style={{
                       backgroundColor: active ? 'var(--rs-accent-soft)' : 'transparent',
-                      borderColor: active ? 'var(--rs-accent-border)' : 'transparent',
-                      color: active ? 'var(--rs-text-primary)' : 'var(--rs-text-secondary)',
+                      color: active ? 'var(--rs-accent)' : 'var(--rs-text-secondary)',
                     }}
                   >
-                    {t.label}
+                    {n.type === 'dir' ? (
+                      <Folder className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--rs-gold)' }} />
+                    ) : (
+                      <FileCode2 className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span className="font-mono-code truncate">{n.path}</span>
                   </button>
                 );
               })}
             </div>
-          </div>
+          </aside>
 
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-            <p className="mb-3 text-xs leading-relaxed" style={{ color: 'var(--rs-text-secondary)' }}>
-              {selectedFile.summary}
-            </p>
-
-            {centerTab === 'code' && (
-              <div
-                className="overflow-x-auto rounded-xl border"
-                style={{
-                  backgroundColor: 'var(--rs-bg-sidebar)',
-                  borderColor: 'var(--rs-border-default)',
-                }}
+          {/* CENTER: Interactive Zoomable Dependency Graph */}
+          <section className="relative h-full min-h-0 overflow-auto p-4" style={{ backgroundColor: 'var(--rs-bg-canvas)' }}>
+            {loading ? (
+              <div className="flex h-full items-center justify-center text-xs" style={{ color: 'var(--rs-text-muted)' }}>
+                Analyzing real module imports from GitHub...
+              </div>
+            ) : intel && graphNodes.length > 0 ? (
+              <svg
+                width={860 * zoom}
+                height={520 * zoom}
+                viewBox="0 0 860 520"
+                className="rounded-2xl border"
+                style={{ backgroundColor: 'var(--rs-bg-panel)', borderColor: 'var(--rs-border-default)' }}
               >
-                <pre className="font-mono-code py-3 text-xs leading-6">
-                  {codeLines.map((line, idx) => (
-                    <div key={idx} className="flex px-3">
-                      <span
-                        className="tabular-nums-ui mr-4 w-6 shrink-0 select-none text-right text-[11px]"
-                        style={{ color: 'var(--rs-text-muted)' }}
+                {/* Real Import Edges */}
+                {intel.edges.map((edge, idx) => {
+                  const s = nodeByPath.get(edge.source);
+                  const t = nodeByPath.get(edge.target);
+                  if (!s || !t) return null;
+                  const highlighted = edge.source === selectedFile || edge.target === selectedFile;
+                  return (
+                    <line
+                      key={idx}
+                      x1={s.x}
+                      y1={s.y}
+                      x2={t.x}
+                      y2={t.y}
+                      stroke={highlighted ? 'var(--rs-gold)' : 'var(--rs-accent-secondary)'}
+                      strokeWidth={highlighted ? 2.2 : 1.2}
+                      strokeOpacity={highlighted ? 0.95 : 0.55}
+                    />
+                  );
+                })}
+                {/* Real Module Nodes */}
+                {graphNodes.map((n) => {
+                  const active = n.path === selectedFile;
+                  const isImpacted = impactedBySelected.includes(n.path);
+                  return (
+                    <g key={n.path} onClick={() => setSelectedFile(n.path)} className="cursor-pointer">
+                      <rect
+                        x={n.x - 74}
+                        y={n.y - 20}
+                        width="148"
+                        height="40"
+                        rx="10"
+                        fill={active ? 'var(--rs-accent)' : isImpacted ? 'var(--rs-gold-soft)' : 'var(--rs-bg-raised)'}
+                        stroke={active ? 'var(--rs-accent)' : isImpacted ? 'var(--rs-gold)' : 'var(--rs-border-strong)'}
+                        strokeWidth={active ? 2 : 1}
+                      />
+                      <text
+                        x={n.x}
+                        y={n.y + 4}
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontFamily="JetBrains Mono, monospace"
+                        fill={active ? 'var(--rs-text-inverse)' : 'var(--rs-text-primary)'}
                       >
-                        {idx + 1}
-                      </span>
-                      <code
-                        className="whitespace-pre"
-                        style={{
-                          color: line.trim().startsWith('//')
-                            ? 'var(--rs-text-muted)'
-                            : line.includes('export ') || line.includes('import ') || line.includes('return ')
-                            ? 'var(--rs-accent-hover)'
-                            : 'var(--rs-text-primary)',
-                        }}
-                      >
-                        {line || ' '}
-                      </code>
-                    </div>
-                  ))}
-                </pre>
+                        {n.label.slice(0, 18)}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            ) : (
+              <div className="flex h-full items-center justify-center text-xs" style={{ color: 'var(--rs-text-muted)' }}>
+                No source files available for dependency graphing in this repository.
               </div>
             )}
+          </section>
 
-            {centerTab === 'structure' && (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div
-                  className="rounded-xl border p-4"
-                  style={{
-                    backgroundColor: 'var(--rs-bg-panel)',
-                    borderColor: 'var(--rs-border-default)',
-                  }}
-                >
-                  <h3 className="text-xs font-semibold" style={{ color: 'var(--rs-text-primary)' }}>
-                    Symbols (Sample)
-                  </h3>
-                  <ul className="mt-2.5 space-y-1.5 font-mono-code text-[11px]" style={{ color: 'var(--rs-text-secondary)' }}>
-                    {(selectedFile.symbols ?? []).map((s) => (
-                      <li
-                        key={s}
-                        className="rounded border px-2.5 py-1.5"
-                        style={{ backgroundColor: 'var(--rs-bg-input)', borderColor: 'var(--rs-border-subtle)' }}
-                      >
-                        {s}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div
-                  className="rounded-xl border p-4"
-                  style={{
-                    backgroundColor: 'var(--rs-bg-panel)',
-                    borderColor: 'var(--rs-border-default)',
-                  }}
-                >
-                  <h3 className="text-xs font-semibold" style={{ color: 'var(--rs-text-primary)' }}>
-                    Imports / Dependencies (Sample)
-                  </h3>
-                  <ul className="mt-2.5 space-y-1.5 font-mono-code text-[11px]" style={{ color: 'var(--rs-text-secondary)' }}>
-                    {(selectedFile.dependencies ?? []).map((d) => (
-                      <li
-                        key={d}
-                        className="rounded border px-2.5 py-1.5"
-                        style={{ backgroundColor: 'var(--rs-bg-input)', borderColor: 'var(--rs-border-subtle)' }}
-                      >
-                        {d}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            )}
-
-            {centerTab === 'routes' && (
-              <div className="space-y-3">
-                <div
-                  className="rounded-xl border p-4"
-                  style={{
-                    backgroundColor: 'var(--rs-bg-panel)',
-                    borderColor: 'var(--rs-border-default)',
-                  }}
-                >
-                  <h3 className="text-xs font-semibold" style={{ color: 'var(--rs-text-primary)' }}>
-                    Related API Routes (Sample)
-                  </h3>
-                  <ul className="mt-2.5 space-y-1.5 font-mono-code text-[11px]" style={{ color: 'var(--rs-accent)' }}>
-                    {(selectedFile.routes ?? []).map((r) => (
-                      <li
-                        key={r}
-                        className="rounded border px-2.5 py-1.5"
-                        style={{ backgroundColor: 'var(--rs-bg-input)', borderColor: 'var(--rs-border-subtle)' }}
-                      >
-                        {r}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div
-                  className="rounded-xl border p-4"
-                  style={{
-                    backgroundColor: 'var(--rs-bg-panel)',
-                    borderColor: 'var(--rs-border-default)',
-                  }}
-                >
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--rs-text-primary)' }}>
-                    <BookOpen className="h-3.5 w-3.5" style={{ color: 'var(--rs-accent)' }} />
-                    Documentation Reference (Sample)
-                  </h3>
-                  <p className="mt-2 text-xs" style={{ color: 'var(--rs-text-secondary)' }}>
-                    {selectedFile.docsRef}
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* RIGHT — AI Project Assistant Conversation */}
-        <aside
-          aria-label="AI Project Assistant Conversation"
-          className={`flex min-h-0 flex-col border-l ${
-            mobilePane === 'assistant' ? 'flex' : 'hidden'
-          } xl:flex`}
-          style={{
-            backgroundColor: 'var(--rs-bg-panel)',
-            borderColor: 'var(--rs-border-subtle)',
-          }}
-        >
-          <div className="border-b p-3.5" style={{ borderColor: 'var(--rs-border-subtle)' }}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--rs-text-primary)' }}>
-                <Sparkles className="h-3.5 w-3.5" style={{ color: 'var(--rs-accent)' }} />
-                AI Project Assistant
+          {/* RIGHT: File Inspector & Impact Analysis */}
+          <aside className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto border-l p-4" style={{ backgroundColor: 'var(--rs-bg-panel)', borderColor: 'var(--rs-border-default)' }}>
+            <div>
+              <span className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--rs-gold)' }}>
+                Selected File Inspector
               </span>
-              <DemoBadge label="Sample Only" />
+              <h3 className="font-mono-code mt-1 break-all text-xs font-semibold" style={{ color: 'var(--rs-text-primary)' }}>
+                {selectedFile ?? 'Select a file from tree or graph'}
+              </h3>
             </div>
-            <p className="mt-1 text-[11px]" style={{ color: 'var(--rs-text-muted)' }}>
-              Sample conversation UI. Live codebase answers require backend AI integration.
-            </p>
-          </div>
 
-          <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className="rounded-xl border p-3 text-xs leading-relaxed"
-                style={{
-                  backgroundColor:
-                    msg.role === 'user' ? 'var(--rs-bg-raised)' : 'var(--rs-bg-input)',
-                  borderColor:
-                    msg.role === 'user' ? 'var(--rs-border-default)' : 'var(--rs-accent-border)',
-                  color: 'var(--rs-text-primary)',
-                }}
-              >
-                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider" style={{ color: msg.role === 'assistant' ? 'var(--rs-accent)' : 'var(--rs-text-muted)' }}>
-                  {msg.role === 'user' ? 'You' : 'RepoSathi Assistant (Sample)'}
-                </div>
-                <p style={{ color: 'var(--rs-text-secondary)' }}>{msg.content}</p>
-                {msg.citations && msg.citations.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap gap-1">
-                    {msg.citations.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => {
-                          setSelectedPath(c);
-                          setMobilePane('code');
-                        }}
-                        className="rs-focus-ring rs-btn-accent-soft font-mono-code rounded border px-1.5 py-0.5 text-[10px] cursor-pointer"
-                      >
-                        {c}
+            <div className="rounded-xl border p-3" style={{ backgroundColor: 'var(--rs-bg-raised)', borderColor: 'var(--rs-border-subtle)' }}>
+              <h4 className="text-[11px] font-semibold" style={{ color: 'var(--rs-text-primary)' }}>
+                Imports ({selectedImports.length})
+              </h4>
+              {selectedImports.length ? (
+                <ul className="mt-2 space-y-1 font-mono-code text-[10px]" style={{ color: 'var(--rs-text-secondary)' }}>
+                  {selectedImports.map((imp) => (
+                    <li key={imp} className="truncate">• {imp}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 text-[11px]" style={{ color: 'var(--rs-text-muted)' }}>No imports parsed for this file.</p>
+              )}
+            </div>
+
+            <div className="rounded-xl border p-3" style={{ backgroundColor: 'var(--rs-bg-raised)', borderColor: 'var(--rs-gold-border)' }}>
+              <h4 className="text-[11px] font-semibold" style={{ color: 'var(--rs-text-primary)' }}>
+                Impact Analysis — Reverse Dependents ({impactedBySelected.length})
+              </h4>
+              {impactedBySelected.length ? (
+                <ul className="mt-2 space-y-1 font-mono-code text-[10px]" style={{ color: 'var(--rs-gold)' }}>
+                  {impactedBySelected.map((src) => (
+                    <li key={src}>
+                      <button type="button" onClick={() => setSelectedFile(src)} className="hover:underline cursor-pointer text-left">
+                        ← {src}
                       </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-
-          {/* Suggested questions + Composer */}
-          <div className="space-y-2.5 border-t p-3.5" style={{ borderColor: 'var(--rs-border-subtle)' }}>
-            <div className="flex flex-wrap gap-1.5">
-              {SUGGESTED_QUESTIONS.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => submitQuestion(q)}
-                  className="rs-focus-ring rs-btn-secondary rounded-full border px-2.5 py-1 text-[10px] font-medium cursor-pointer"
-                >
-                  {q}
-                </button>
-              ))}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 text-[11px]" style={{ color: 'var(--rs-text-muted)' }}>
+                  No analyzed files import this module directly.
+                </p>
+              )}
             </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                submitQuestion(question);
-              }}
-              className="flex items-end gap-2"
-            >
-              <label htmlFor="studio-question" className="sr-only">
-                Ask about the sample repository
-              </label>
-              <textarea
-                id="studio-question"
-                rows={2}
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Ask about this sample file..."
-                className="rs-input flex-1 resize-none rounded-lg border px-2.5 py-2 text-xs"
-              />
-              <button
-                type="submit"
-                disabled={!question.trim()}
-                aria-label="Send question"
-                className="rs-focus-ring rs-btn-primary flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border disabled:opacity-45 cursor-pointer"
-              >
-                <Send className="h-3.5 w-3.5" />
-              </button>
-            </form>
-          </div>
-        </aside>
-      </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

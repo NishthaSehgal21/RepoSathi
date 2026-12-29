@@ -7,8 +7,12 @@ import {
   INITIAL_DEMO_NOTIFICATIONS,
 } from './data/demoWorkspaceData';
 import type { NotificationItem, ThemeMode } from './types/domain';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { GlobalCursorMotion } from './components/motion/GlobalCursorMotion';
+import { authApi } from './services/authApi';
 import { AppShell } from './components/shell/AppShell';
 import { OverviewPage } from './pages/OverviewPage';
+import { AnalyticsPage } from './pages/AnalyticsPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { ProjectAssistantPage } from './pages/ProjectAssistantPage';
 import { CommandCenterPage } from './pages/CommandCenterPage';
@@ -16,20 +20,29 @@ import { WorkflowsPage } from './pages/WorkflowsPage';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { ActivityPage } from './pages/ActivityPage';
 import { SettingsPage } from './pages/SettingsPage';
+import {
+  AuthCallbackPage,
+  ForgotPasswordPage,
+  LoginPage,
+  OnboardingPage,
+  SignupPage,
+  VerifyEmailPage,
+} from './pages/auth/AuthPages';
 
-const THEME_STORAGE_KEY = 'reposathi_theme_mode';
+const THEME_STORAGE_KEY = 'reposathi_theme_lumina';
 
 function getInitialTheme(): ThemeMode {
   try {
     const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (saved === 'light' || saved === 'dark') return saved;
   } catch {
-    // Ignore storage access errors
+    // Ignore storage errors
   }
-  return 'dark';
+  return 'light'; // Lavender Lumina Light is the default identity
 }
 
-export default function App() {
+function AppRoutes() {
+  const { user: authUser, settings: remoteSettings } = useAuth();
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(DEMO_WORKSPACES[0].id);
   const [notifications, setNotifications] = useState<NotificationItem[]>(
@@ -38,11 +51,17 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
+    if (remoteSettings?.theme === 'light' || remoteSettings?.theme === 'dark') {
+      setTheme(remoteSettings.theme);
+    }
+  }, [remoteSettings?.theme]);
+
+  useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
-      // Ignore storage access errors
+      // Ignore storage errors
     }
   }, [theme]);
 
@@ -50,16 +69,28 @@ export default function App() {
     setToast(message);
     window.setTimeout(() => {
       setToast((prev) => (prev === message ? null : prev));
-    }, 3000);
+    }, 3200);
   }, []);
 
-  const handleMarkAllRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  const handleSetTheme = (next: ThemeMode) => {
+    setTheme(next);
+    if (authUser) {
+      void authApi.saveSettings({ theme: next }).catch(() => {});
+    }
   };
 
   return (
-    <BrowserRouter>
+    <>
       <Routes>
+        {/* Real Authentication & Onboarding Routes */}
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/signup" element={<SignupPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/auth/callback" element={<AuthCallbackPage />} />
+        <Route path="/onboarding" element={<OnboardingPage />} />
+
+        {/* Main Application Shell */}
         <Route
           element={
             <AppShell
@@ -67,39 +98,23 @@ export default function App() {
               activeWorkspaceId={activeWorkspaceId}
               onChangeWorkspace={(id) => {
                 setActiveWorkspaceId(id);
-                showToast('Switched DEMO workspace.');
+                showToast('Switched workspace.');
               }}
               theme={theme}
-              onToggleTheme={() =>
-                setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
-              }
+              onToggleTheme={() => handleSetTheme(theme === 'light' ? 'dark' : 'light')}
               notifications={notifications}
-              onMarkAllRead={handleMarkAllRead}
+              onMarkAllRead={() =>
+                setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+              }
               user={DEMO_USER}
             />
           }
         >
-          <Route index element={<Navigate to="/command-center" replace />} />
-
-          {/* 1. Overview — C: Intelligence Dashboard */}
-          <Route
-            path="/overview"
-            element={<OverviewPage activeWorkspaceId={activeWorkspaceId} />}
-          />
-
-          {/* 2. Projects — C: Workspace Board */}
-          <Route
-            path="/projects"
-            element={<ProjectsPage onToast={showToast} />}
-          />
-
-          {/* 3. AI Project Assistant — B: Codebase Intelligence Studio */}
-          <Route
-            path="/project-assistant"
-            element={<ProjectAssistantPage />}
-          />
-
-          {/* 4. Command Center — A: Split Workspace (preserved logic) */}
+          <Route index element={<Navigate to="/overview" replace />} />
+          <Route path="/overview" element={<OverviewPage activeWorkspaceId={activeWorkspaceId} />} />
+          <Route path="/analytics" element={<AnalyticsPage />} />
+          <Route path="/projects" element={<ProjectsPage onToast={showToast} />} />
+          <Route path="/project-assistant" element={<ProjectAssistantPage />} />
           <Route
             path="/command-center"
             element={
@@ -110,27 +125,16 @@ export default function App() {
               />
             }
           />
-
-          {/* 5. Workflows — A: Visual Workflow Gallery */}
           <Route path="/workflows" element={<WorkflowsPage />} />
-
-          {/* 6. Connections — A: Integration Gallery */}
-          <Route
-            path="/connections"
-            element={<ConnectionsPage onToast={showToast} />}
-          />
-
-          {/* 7. Activity — C: Smart Activity Feed */}
+          <Route path="/connections" element={<ConnectionsPage onToast={showToast} />} />
           <Route path="/activity" element={<ActivityPage />} />
-
-          {/* 8. Settings — B: AI Control Panel */}
           <Route
             path="/settings"
             element={
               <SettingsPage
                 theme={theme}
                 onSetTheme={(mode) => {
-                  setTheme(mode);
+                  handleSetTheme(mode);
                   showToast(`Switched to ${mode} theme.`);
                 }}
                 activeWorkspaceId={activeWorkspaceId}
@@ -138,23 +142,17 @@ export default function App() {
               />
             }
           />
-
-          <Route path="*" element={<Navigate to="/command-center" replace />} />
+          <Route path="*" element={<Navigate to="/overview" replace />} />
         </Route>
       </Routes>
 
-      {/* Accessible status toast */}
       {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none fixed right-4 bottom-4 z-50"
-        >
+        <div role="status" aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-50">
           <div
             className="inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium"
             style={{
               backgroundColor: 'var(--rs-bg-panel)',
-              borderColor: 'var(--rs-accent-border)',
+              borderColor: 'var(--rs-gold-border)',
               color: 'var(--rs-text-primary)',
               boxShadow: 'var(--rs-shadow-popover)',
             }}
@@ -164,6 +162,17 @@ export default function App() {
           </div>
         </div>
       )}
-    </BrowserRouter>
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <GlobalCursorMotion />
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </AuthProvider>
   );
 }

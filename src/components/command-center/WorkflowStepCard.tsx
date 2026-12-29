@@ -55,12 +55,14 @@ export function WorkflowStepCard({
         boxShadow: selected ? 'var(--rs-shadow-selected)' : 'var(--rs-shadow-card)',
       }}
     >
-      {/* Subtle Left Selection Accent Bar */}
       {selected && (
         <span
           aria-hidden="true"
-          className="absolute top-0 bottom-0 left-0 w-[3px]"
-          style={{ backgroundColor: 'var(--rs-accent)' }}
+          className="pointer-events-none absolute top-0 bottom-0 left-0 w-[3.5px]"
+          style={{
+            background:
+              'linear-gradient(180deg, var(--rs-gold-light) 0%, var(--rs-accent) 100%)',
+          }}
         />
       )}
 
@@ -100,6 +102,15 @@ export function WorkflowStepCard({
           </div>
           <WorkflowStatusBadge status={step.status} compact />
         </div>
+        {selected && (
+          <div
+            className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider"
+            style={{ color: 'var(--rs-gold)' }}
+          >
+            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--rs-gold)' }} />
+            Active in Right Inspector
+          </div>
+        )}
 
         {/* App + Operation Row */}
         <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]">

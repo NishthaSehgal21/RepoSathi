@@ -4,7 +4,7 @@ import {
   DEMO_ACTIVITY_EVENTS,
   type DemoActivityRecord,
 } from '../data/demoScreensData';
-import { PageHeader } from '../components/ui/PageHeader';
+import { LuminaGoldRule } from '../components/lumina/LuminaVisuals';
 import { DemoBadge } from '../components/ui/DemoBadge';
 import { EmptyState } from '../components/ui/EmptyState';
 import { WorkflowStatusBadge } from '../components/command-center/WorkflowStatusBadge';
@@ -67,19 +67,21 @@ export function ActivityPage() {
   return (
     <div className="h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto max-w-7xl space-y-5 pb-6">
-        <PageHeader
-          title="Activity"
-          description="Smart activity feed organized by date, project, workflow, or application. All records shown here are local DEMO entries — no live GitHub or API events occurred."
-          demoLabel="DEMO Feed"
-        />
+        <header>
+          <span className="text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--rs-gold)' }}>
+            Smart Activity Feed
+          </span>
+          <h2 className="font-display mt-1 text-3xl" style={{ color: 'var(--rs-text-primary)' }}>
+            Activity
+          </h2>
+          <p className="mt-1 text-xs" style={{ color: 'var(--rs-text-secondary)' }}>
+            Organized events across projects, workflows, and applications. Sample entries are clearly marked DEMO.
+          </p>
+        </header>
 
         {/* Filters */}
         <div
-          className="flex flex-wrap items-center gap-2.5 rounded-xl border p-3"
-          style={{
-            backgroundColor: 'var(--rs-bg-panel)',
-            borderColor: 'var(--rs-border-default)',
-          }}
+          className="rs-surface-card rs-no-tilt flex flex-wrap items-center gap-2.5 rounded-2xl p-3"
         >
           <div className="relative min-w-[200px] flex-1">
             <Search
@@ -188,36 +190,45 @@ export function ActivityPage() {
                         {events.map((evt) => {
                           const active = selectedEvent?.id === evt.id;
                           return (
-                            <li key={evt.id}>
+                            <li key={evt.id} className="relative">
                               <button
                                 type="button"
                                 onClick={() => setSelectedEvent(evt)}
-                                className="rs-focus-ring flex w-full flex-col gap-1.5 px-4 py-3.5 text-left transition-colors cursor-pointer"
+                                className="rs-focus-ring flex w-full gap-3 px-4 py-3.5 text-left transition-colors cursor-pointer"
                                 style={{
                                   backgroundColor: active ? 'var(--rs-bg-selected)' : 'transparent',
                                 }}
                               >
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span className="text-[13px] font-semibold" style={{ color: 'var(--rs-text-primary)' }}>
-                                    {evt.title}
-                                  </span>
-                                  <div className="flex items-center gap-2">
-                                    <span className="tabular-nums-ui text-[10px]" style={{ color: 'var(--rs-text-muted)' }}>
-                                      {evt.timestamp}
+                                <span
+                                  aria-hidden="true"
+                                  className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                                  style={{
+                                    backgroundColor: active ? 'var(--rs-gold)' : 'var(--rs-accent)',
+                                  }}
+                                />
+                                <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                                  <span className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-[13px] font-semibold" style={{ color: 'var(--rs-text-primary)' }}>
+                                      {evt.title}
                                     </span>
-                                    <WorkflowStatusBadge status={evt.status} compact />
-                                  </div>
-                                </div>
-                                <p className="text-xs leading-relaxed" style={{ color: 'var(--rs-text-secondary)' }}>
-                                  {evt.description}
-                                </p>
-                                <div className="flex flex-wrap items-center gap-2 text-[10px]" style={{ color: 'var(--rs-text-muted)' }}>
-                                  <span>{evt.project}</span>
-                                  <span>·</span>
-                                  <span>{evt.workflow}</span>
-                                  <span>·</span>
-                                  <span>{evt.application}</span>
-                                </div>
+                                    <span className="flex items-center gap-2">
+                                      <span className="tabular-nums-ui text-[10px]" style={{ color: 'var(--rs-text-muted)' }}>
+                                        {evt.timestamp}
+                                      </span>
+                                      <WorkflowStatusBadge status={evt.status} compact />
+                                    </span>
+                                  </span>
+                                  <span className="text-xs leading-relaxed" style={{ color: 'var(--rs-text-secondary)' }}>
+                                    {evt.description}
+                                  </span>
+                                  <span className="flex flex-wrap items-center gap-2 text-[10px]" style={{ color: 'var(--rs-text-muted)' }}>
+                                    <span>{evt.project}</span>
+                                    <span>·</span>
+                                    <span>{evt.workflow}</span>
+                                    <span>·</span>
+                                    <span>{evt.application}</span>
+                                  </span>
+                                </span>
                               </button>
                             </li>
                           );
@@ -231,14 +242,7 @@ export function ActivityPage() {
 
             {/* Event Detail Panel */}
             <aside className="lg:col-span-4">
-              <div
-                className="sticky top-0 rounded-2xl border p-4"
-                style={{
-                  backgroundColor: 'var(--rs-bg-panel)',
-                  borderColor: 'var(--rs-border-default)',
-                  boxShadow: 'var(--rs-shadow-card)',
-                }}
-              >
+              <div className="rs-surface-card sticky top-0 rounded-2xl p-4">
                 {selectedEvent ? (
                   <div className="space-y-3 text-xs">
                     <div className="flex items-center justify-between gap-2">
@@ -292,6 +296,7 @@ export function ActivityPage() {
             </aside>
           </div>
         )}
+        <LuminaGoldRule />
       </div>
     </div>
   );

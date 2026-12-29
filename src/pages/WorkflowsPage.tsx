@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import type { WorkflowStepStatus } from '../types/domain';
 import { DEMO_WORKFLOW_GALLERY } from '../data/demoScreensData';
-import { PageHeader } from '../components/ui/PageHeader';
+import { LuminaGoldRule } from '../components/lumina/LuminaVisuals';
 import { DemoBadge } from '../components/ui/DemoBadge';
 import { EmptyState } from '../components/ui/EmptyState';
 import { WorkflowStatusBadge } from '../components/command-center/WorkflowStatusBadge';
@@ -62,29 +62,31 @@ export function WorkflowsPage() {
   return (
     <div className="h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto max-w-7xl space-y-5 pb-6">
-        <PageHeader
-          title="Workflows"
-          description="Visual gallery of sample multi-step automation plans, progress checkpoints, and approval states. No external execution occurs in DEMO mode."
-          demoLabel="DEMO Workflows"
-          actions={
-            <button
-              type="button"
-              onClick={() => navigate('/command-center')}
-              className="rs-focus-ring rs-btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-xs font-semibold cursor-pointer"
-            >
-              New Plan in Command Center
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          }
-        />
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--rs-gold)' }}>
+              Visual Workflow Gallery
+            </span>
+            <h2 className="font-display mt-1 text-3xl" style={{ color: 'var(--rs-text-primary)' }}>
+              Workflows
+            </h2>
+            <p className="mt-1 text-xs" style={{ color: 'var(--rs-text-secondary)' }}>
+              Multi-step automation plans, dependency progress, and approval checkpoints. No external execution occurs in DEMO mode.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/command-center')}
+            className="rs-focus-ring rs-btn-primary inline-flex h-9 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold cursor-pointer"
+          >
+            New Plan in Command Center
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </header>
 
         {/* Toolbar */}
         <div
-          className="flex flex-wrap items-center gap-2.5 rounded-xl border p-3"
-          style={{
-            backgroundColor: 'var(--rs-bg-panel)',
-            borderColor: 'var(--rs-border-default)',
-          }}
+          className="rs-surface-card rs-no-tilt flex flex-wrap items-center gap-2.5 rounded-2xl p-3"
         >
           <div className="relative min-w-[200px] flex-1">
             <Search
@@ -172,11 +174,10 @@ export function WorkflowsPage() {
             {items.map((wf) => (
               <article
                 key={wf.id}
-                className="rs-card-interactive flex flex-col justify-between rounded-2xl border p-5"
+                className="rs-surface-card rs-card-interactive flex flex-col justify-between rounded-2xl p-5"
                 style={{
-                  backgroundColor: 'var(--rs-bg-panel)',
                   borderColor: wf.isActiveInCommandCenter
-                    ? 'var(--rs-accent-border)'
+                    ? 'var(--rs-gold-border)'
                     : 'var(--rs-border-default)',
                   boxShadow: wf.isActiveInCommandCenter
                     ? 'var(--rs-shadow-selected)'
@@ -265,6 +266,8 @@ export function WorkflowsPage() {
             ))}
           </div>
         )}
+
+        <LuminaGoldRule />
       </div>
     </div>
   );

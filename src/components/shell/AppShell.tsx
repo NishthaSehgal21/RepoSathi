@@ -68,8 +68,10 @@ export function AppShell({
           onOpenMobileMenu={() => setMobileOpen(true)}
         />
 
-        <main className="min-h-0 flex-1 overflow-hidden">
-          <Outlet />
+        <main className="rs-celestial-canvas min-h-0 flex-1 overflow-hidden">
+          <div key={location.pathname} className="rs-page-enter h-full">
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>
