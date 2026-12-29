@@ -9,3 +9,11 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+
+# Python backend generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+*.sqlite
+*.sqlite3
