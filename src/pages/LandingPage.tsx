@@ -409,7 +409,7 @@ export function LandingPage() {
                   </span>
                   <span
                     className={`col-span-3 text-right font-semibold ${
-                      idx === LEDGER_ROWS.length - 1 ? 'text-[#93c5fd]' : 'text-[#1e4fd6]'
+                      idx === LEDGER_ROWS.length - 1 ? 'text-[#e4e4e7]' : 'text-[#141414]'
                     }`}
                   >
                     {row.result}
@@ -427,7 +427,7 @@ export function LandingPage() {
       <section id="features" className="bg-[#141414] px-6 py-24 text-[#f1eee7] sm:px-10 lg:px-14 lg:py-32">
         <div className="mx-auto max-w-[1280px]">
           <div className="max-w-[680px]">
-            <div className="text-caption-20 text-[#93c5fd]">How RepoSathi works</div>
+            <div className="text-caption-20 text-[#e4e4e7]">How RepoSathi works</div>
             <h2 className="text-headline-20 mt-4 text-balance text-[38px] text-[#f1eee7] sm:text-[52px]">
               Every tool wired. So you can stay inside the code.
             </h2>
@@ -447,12 +447,12 @@ export function LandingPage() {
                     data-chapter-idx={idx}
                     className="border-l-2 pl-5 transition-colors duration-300"
                     style={{
-                      borderLeftColor: isActive ? '#3b82f6' : 'rgba(241,238,231,0.14)',
+                      borderLeftColor: isActive ? '#f1eee7' : 'rgba(241,238,231,0.14)',
                     }}
                   >
                     <div
                       className="font-mono-code text-[11px] tracking-[0.14em] uppercase"
-                      style={{ color: isActive ? '#93c5fd' : 'rgba(241,238,231,0.45)' }}
+                      style={{ color: isActive ? '#e4e4e7' : 'rgba(241,238,231,0.45)' }}
                     >
                       {ch.code}
                     </div>
@@ -518,7 +518,7 @@ export function LandingPage() {
                   <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
                   <span className="ml-2 uppercase">RepoSathi Architecture</span>
                 </div>
-                <span className="hidden text-[#93c5fd] sm:inline">{currentIde.label}</span>
+                <span className="hidden text-[#e4e4e7] sm:inline">{currentIde.label}</span>
               </div>
 
               <div className="grid flex-1 grid-cols-1 sm:grid-cols-[200px_minmax(0,1fr)]">

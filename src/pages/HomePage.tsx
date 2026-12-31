@@ -1432,14 +1432,14 @@ export function HomePage({
                 value={chatSearch}
                 onChange={(e) => setChatSearch(e.target.value)}
                 placeholder="Search chats..."
-                className="h-8 w-full rounded-md border border-slate-200 bg-white pr-2 pl-7 text-xs focus:border-[#2557e5] focus:outline-none"
+                className="h-8 w-full rounded-md border border-slate-200 bg-white pr-2 pl-7 text-xs focus:border-[#111111] focus:outline-none"
               />
             </div>
             <select
               value={chatProjectFilter}
               onChange={(e) => setChatProjectFilter(e.target.value)}
               aria-label="Filter chats by project"
-              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-[11.5px] text-slate-700 focus:border-[#2557e5] focus:outline-none"
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-[11.5px] text-slate-700 focus:border-[#111111] focus:outline-none"
             >
               <option value="all">All projects ({conversations.length})</option>
               {projectFilterOptions.map((label) => (
@@ -1467,7 +1467,7 @@ export function HomePage({
                     className="group relative rounded-lg px-2.5 py-2 transition-colors"
                     style={{
                       backgroundColor: active ? 'var(--rs-blue-soft)' : 'transparent',
-                      border: active ? '1px solid #60a5fa66' : '1px solid transparent',
+                      border: active ? '1px solid #a1a1aa66' : '1px solid transparent',
                     }}
                   >
                     {renamingId === conv.id ? (
@@ -1482,7 +1482,7 @@ export function HomePage({
                           value={renameDraft}
                           onChange={(e) => setRenameDraft(e.target.value)}
                           onBlur={() => commitRename(conv.id)}
-                          className="h-6 w-full rounded border border-[#2557e5] bg-white px-1.5 text-xs focus:outline-none"
+                          className="h-6 w-full rounded border border-[#111111] bg-white px-1.5 text-xs focus:outline-none"
                         />
                       </form>
                     ) : (
@@ -1567,7 +1567,7 @@ export function HomePage({
                 handleChangeChatProject(label, found?.id ?? null);
               }}
               aria-label="Active project for this chat"
-              className="h-7 max-w-[190px] truncate rounded-md border border-slate-200 bg-slate-50 px-2 font-mono-code text-[11.5px] text-slate-800 focus:border-[#2557e5] focus:outline-none"
+              className="h-7 max-w-[190px] truncate rounded-md border border-slate-200 bg-slate-50 px-2 font-mono-code text-[11.5px] text-slate-800 focus:border-[#111111] focus:outline-none"
             >
               <option value="Local workspace">Local workspace</option>
               {dirName && <option value={dirName}>{dirName} (local)</option>}
@@ -1597,7 +1597,7 @@ export function HomePage({
               className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium transition-colors cursor-pointer"
               style={{
                 backgroundColor: dualMode ? 'var(--rs-blue-soft)' : 'var(--rs-bg-surface)',
-                borderColor: dualMode ? '#60a5fa' : 'var(--rs-border)',
+                borderColor: dualMode ? '#a1a1aa' : 'var(--rs-border)',
                 color: dualMode ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
               }}
             >
@@ -1646,7 +1646,7 @@ export function HomePage({
                     onClick={() => void handleOpenFolder()}
                     className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
                   >
-                    <FolderOpen className="h-4 w-4 text-[#2557e5]" />
+                    <FolderOpen className="h-4 w-4 text-[#111111]" />
                     Open local folder
                   </button>
                   <button
@@ -1657,14 +1657,14 @@ export function HomePage({
                     }}
                     className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
                   >
-                    <Terminal className="h-4 w-4 text-[#2557e5]" />
+                    <Terminal className="h-4 w-4 text-[#111111]" />
                     Run locally
                   </button>
                   <Link
                     to="/ai-models"
                     className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                   >
-                    <Settings2 className="h-4 w-4 text-[#2557e5]" />
+                    <Settings2 className="h-4 w-4 text-[#111111]" />
                     Configure AIs
                   </Link>
                 </div>
@@ -1684,7 +1684,7 @@ export function HomePage({
                           isUser
                             ? `${
                                 lane !== null ? 'w-full' : 'max-w-[88%]'
-                              } border border-[#c7d9fc] bg-[#e8f0fe] px-4 py-2.5 text-[14px] leading-[1.6] text-slate-900`
+                              } border border-[#d4d4d8] bg-[#f4f4f5] px-4 py-2.5 text-[14px] leading-[1.6] text-slate-900`
                             : 'w-full border border-slate-200/90 bg-white px-5 py-4 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
                         }`}
                       >
@@ -1694,7 +1694,7 @@ export function HomePage({
                               className="rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide"
                               style={
                                 lane === 1
-                                  ? { backgroundColor: 'rgba(37,87,229,0.14)', color: 'var(--rs-blue-ink)' }
+                                  ? { backgroundColor: 'rgba(113,113,122,0.16)', color: 'var(--rs-blue-ink)' }
                                   : { backgroundColor: 'rgba(16,185,129,0.16)', color: '#059669' }
                               }
                             >
@@ -1723,7 +1723,7 @@ export function HomePage({
                                   key={`${msg.id}-img-${ii}`}
                                   type="button"
                                   onClick={() => setLightboxSrc(img.dataUrl)}
-                                  className="overflow-hidden rounded-lg border border-blue-200/80 bg-white hover:opacity-90 cursor-zoom-in"
+                                  className="overflow-hidden rounded-lg border border-zinc-300/80 bg-white hover:opacity-90 cursor-zoom-in"
                                   title={`Preview ${img.name}`}
                                 >
                                   <img
@@ -1764,7 +1764,7 @@ export function HomePage({
                                         onClick={() =>
                                           void handleApplyCode(seg.code, seg.filePath)
                                         }
-                                        className="inline-flex items-center gap-1 rounded bg-[#2557e5] px-2 py-0.5 text-[10.5px] font-medium text-white hover:bg-[#1d4ed8] cursor-pointer"
+                                        className="inline-flex items-center gap-1 rounded bg-[#111111] px-2 py-0.5 text-[10.5px] font-medium text-white hover:bg-[#27272a] cursor-pointer"
                                       >
                                         <Code2 className="h-3 w-3" />
                                         Apply{seg.filePath ? ` to ${seg.filePath}` : ''}
@@ -1835,13 +1835,13 @@ export function HomePage({
               <div className="flex flex-wrap gap-2">
                 {sending && (
                   <div className="flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2557e5]" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#111111]" />
                     {loadingContextLabel ?? `Waiting for ${activeProviderMeta.shortLabel} (${currentModelLabel})...`}
                   </div>
                 )}
                 {dualSending1 && (
                   <div className="flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-600">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2557e5]" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#111111]" />
                     {loadingContextLabel ?? `AI 1 working (${resolvedSlot1.label})...`}
                   </div>
                 )}
@@ -1900,7 +1900,7 @@ export function HomePage({
             className={`rs-prompt-card relative mx-auto rounded-xl p-2.5 transition-shadow ${
               dualMode ? 'max-w-[1060px]' : 'max-w-[780px]'
             } ${
-              draggingImage ? 'ring-2 ring-dashed ring-[#2557e5] bg-[#f5f8ff]' : ''
+              draggingImage ? 'ring-2 ring-dashed ring-[#111111] bg-[#f4f4f5]' : ''
             }`}
           >
             {/* @ Repo / File mention popover */}
@@ -1931,7 +1931,7 @@ export function HomePage({
                           setMentionHighlightIdx(0);
                         }}
                         placeholder="Filter repos..."
-                        className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pr-2 pl-8 text-[12px] text-slate-900 placeholder:text-slate-400 focus:border-[#2557e5] focus:bg-white focus:outline-none"
+                        className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pr-2 pl-8 text-[12px] text-slate-900 placeholder:text-slate-400 focus:border-[#111111] focus:bg-white focus:outline-none"
                       />
                     </div>
                     {filteredMentionOptions.length === 0 ? (
@@ -1939,7 +1939,7 @@ export function HomePage({
                         {projects.length === 0 && !dirName ? (
                           <Link
                             to="/projects"
-                            className="font-semibold text-[#2557e5] hover:underline"
+                            className="font-semibold text-[#111111] hover:underline"
                           >
                             Connect a repository in Projects →
                           </Link>
@@ -1972,7 +1972,7 @@ export function HomePage({
                                 style={{ backgroundColor: highlighted ? 'var(--rs-blue-soft)' : 'transparent' }}
                               >
                                 <div className="flex min-w-0 items-center gap-2">
-                                  <FolderOpen className="h-4 w-4 shrink-0 text-[#2557e5]" />
+                                  <FolderOpen className="h-4 w-4 shrink-0 text-[#111111]" />
                                   <div className="min-w-0">
                                     <div className="truncate text-xs font-semibold text-slate-900">
                                       @{opt.name}
@@ -2043,7 +2043,7 @@ export function HomePage({
                           setMentionActiveProject(null);
                           setMentionFileFilter('');
                         }}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1e4fd6] hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#111111] hover:underline cursor-pointer"
                       >
                         <ArrowLeft className="h-3 w-3" /> Back · @{mentionActiveProject?.name}
                       </button>
@@ -2064,12 +2064,12 @@ export function HomePage({
                         value={mentionFileFilter}
                         onChange={(e) => setMentionFileFilter(e.target.value)}
                         placeholder="Search files in repo..."
-                        className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pr-2 pl-8 font-mono-code text-[11.5px] text-slate-900 placeholder:text-slate-400 focus:border-[#2557e5] focus:bg-white focus:outline-none"
+                        className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pr-2 pl-8 font-mono-code text-[11.5px] text-slate-900 placeholder:text-slate-400 focus:border-[#111111] focus:bg-white focus:outline-none"
                       />
                     </div>
                     {mentionTreeLoading ? (
                       <div className="flex items-center gap-2 px-3 py-4 text-xs text-slate-500">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2557e5]" /> Loading files...
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#111111]" /> Loading files...
                       </div>
                     ) : mentionTreeError ? (
                       <div className="px-3 py-3 text-xs text-red-600">{mentionTreeError}</div>
@@ -2095,7 +2095,7 @@ export function HomePage({
                                   className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 font-mono-code text-[11px] text-slate-700 hover:bg-slate-50 cursor-pointer"
                                 >
                                   <span className="truncate">{fp}</span>
-                                  {checked && <Check className="h-3.5 w-3.5 shrink-0 text-[#2557e5]" />}
+                                  {checked && <Check className="h-3.5 w-3.5 shrink-0 text-[#111111]" />}
                                 </button>
                               );
                             })}
@@ -2146,7 +2146,7 @@ export function HomePage({
                     className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
                       repo.status === 'error'
                         ? 'border-red-200 bg-red-50 text-red-700'
-                        : 'border-[#c7dafc] bg-[#eef4ff] text-[#1e4fd6] hover:bg-[#e1ecff]'
+                        : 'border-[#d4d4d8] bg-[#f4f4f5] text-[#111111] hover:bg-[#e4e4e7]'
                     }`}
                   >
                     {repo.status === 'loading' ? (
@@ -2175,7 +2175,7 @@ export function HomePage({
                         prev.filter((f) => !(f.projectId === mf.projectId && f.path === mf.path))
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded-md border border-[#c7dafc] bg-[#f5f8ff] px-2 py-0.5 font-mono-code text-[10.5px] text-[#1e4fd6] hover:bg-[#e8f0ff] cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-md border border-[#d4d4d8] bg-[#f4f4f5] px-2 py-0.5 font-mono-code text-[10.5px] text-[#111111] hover:bg-[#e4e4e7] cursor-pointer"
                   >
                     <FileCode2 className="h-3 w-3 shrink-0" />
                     <span className="max-w-[220px] truncate">
@@ -2200,11 +2200,11 @@ export function HomePage({
             {dualMode ? (
               <div className="mb-2 grid grid-cols-1 gap-3 md:grid-cols-2">
                 {/* AI 1 task card */}
-                <div className="flex flex-col gap-2 rounded-xl border border-slate-200 border-t-2 border-t-[#2557e5] bg-white p-3">
+                <div className="flex flex-col gap-2 rounded-xl border border-slate-200 border-t-2 border-t-[#111111] bg-white p-3">
                   <div className="flex items-center gap-2">
                     <span
                       className="shrink-0 rounded-md px-2 py-0.5 text-[10.5px] font-bold tracking-wide"
-                      style={{ backgroundColor: 'rgba(37,87,229,0.14)', color: 'var(--rs-blue-ink)' }}
+                      style={{ backgroundColor: 'rgba(113,113,122,0.16)', color: 'var(--rs-blue-ink)' }}
                     >
                       AI 1
                     </span>
@@ -2216,7 +2216,7 @@ export function HomePage({
                         setConfiguredModels(loadConfiguredModels());
                       }}
                       onChange={(e) => setDualSlot1Key(e.target.value)}
-                      className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[12px] font-medium text-slate-800 focus:border-[#2557e5] focus:bg-white focus:outline-none"
+                      className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[12px] font-medium text-slate-800 focus:border-[#111111] focus:bg-white focus:outline-none"
                     >
                       {dualModelOptions.map((o) => (
                         <option key={o.key} value={o.key}>
@@ -2260,7 +2260,7 @@ export function HomePage({
                     }}
                     rows={3}
                     placeholder="Task for AI 1... (e.g. Write code or fix bug — type @ for repo)"
-                    className="min-h-[76px] w-full resize-y rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[13.5px] leading-[1.55] text-slate-900 placeholder:text-slate-400 focus:border-[#2557e5] focus:bg-white focus:outline-none"
+                    className="min-h-[76px] w-full resize-y rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[13.5px] leading-[1.55] text-slate-900 placeholder:text-slate-400 focus:border-[#111111] focus:bg-white focus:outline-none"
                   />
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-400">Enter to send · Shift+Enter newline</span>
@@ -2268,7 +2268,7 @@ export function HomePage({
                       type="button"
                       disabled={dualSending1 || (!dualDraft1.trim() && attachedImages.length === 0)}
                       onClick={() => void handleDualSend([1])}
-                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#2557e5] px-3 text-[11.5px] font-semibold text-white hover:bg-[#1d4ed8] disabled:opacity-45 cursor-pointer"
+                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#111111] px-3 text-[11.5px] font-semibold text-white hover:bg-[#27272a] disabled:opacity-45 cursor-pointer"
                     >
                       {dualSending1 ? <Loader2 className="h-3 w-3 animate-spin" /> : <ArrowRight className="h-3 w-3" />}
                       Send
@@ -2445,7 +2445,7 @@ export function HomePage({
                   }}
                   className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-semibold transition-colors cursor-pointer ${
                     mentionOpen
-                      ? 'border-[#93b4f7] bg-[#ebf1fd] text-[#1e4fd6]'
+                      ? 'border-[#a1a1aa] bg-[#f4f4f5] text-[#111111]'
                       : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
@@ -2474,7 +2474,7 @@ export function HomePage({
                   onClick={() => imageInputRef.current?.click()}
                   className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11.5px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
-                  <ImagePlus className="h-3.5 w-3.5 text-[#2557e5]" />
+                  <ImagePlus className="h-3.5 w-3.5 text-[#111111]" />
                   <span className="hidden sm:inline">Photo</span>
                 </button>
 
@@ -2503,7 +2503,7 @@ export function HomePage({
                             setAttachMenuOpen(false);
                             void handleOpenFolder();
                           }}
-                          className="w-full rounded px-2 py-2 text-left text-xs text-[#2557e5] hover:bg-slate-50 cursor-pointer"
+                          className="w-full rounded px-2 py-2 text-left text-xs text-[#111111] hover:bg-slate-50 cursor-pointer"
                         >
                           Open local folder to attach files...
                         </button>
@@ -2528,7 +2528,7 @@ export function HomePage({
                                   className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 font-mono-code text-[11px] text-slate-700 hover:bg-slate-50 cursor-pointer"
                                 >
                                   <span className="truncate">{f.path}</span>
-                                  {active && <Check className="h-3 w-3 shrink-0 text-[#2557e5]" />}
+                                  {active && <Check className="h-3 w-3 shrink-0 text-[#111111]" />}
                                 </button>
                               );
                             })}
@@ -2551,7 +2551,7 @@ export function HomePage({
                     }}
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
                   >
-                    <MessageSquare className="h-3.5 w-3.5 text-[#2557e5]" />
+                    <MessageSquare className="h-3.5 w-3.5 text-[#111111]" />
                     <span className="max-w-[200px] truncate">
                       {currentProvider !== 'local_ollama' &&
                       currentProvider !== 'manual_chatbot' &&
@@ -2578,7 +2578,7 @@ export function HomePage({
                             </div>
                           </div>
                           {currentProvider === 'local_ollama' && (
-                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2557e5]" />
+                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#111111]" />
                           )}
                         </button>
                       )}
@@ -2601,7 +2601,7 @@ export function HomePage({
                               </div>
                             </div>
                             {active && (
-                              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2557e5]" />
+                              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#111111]" />
                             )}
                           </button>
                         );
@@ -2618,13 +2618,13 @@ export function HomePage({
                           <div className="mt-0.5 text-[11px] text-slate-500">copy / paste</div>
                         </div>
                         {currentProvider === 'manual_chatbot' && (
-                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2557e5]" />
+                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#111111]" />
                         )}
                       </button>
                       <div className="mt-1 border-t border-slate-100 pt-1">
                         <Link
                           to="/ai-models"
-                          className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[11.5px] font-semibold text-[#2557e5] hover:bg-slate-50"
+                          className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[11.5px] font-semibold text-[#111111] hover:bg-slate-50"
                         >
                           Manage AI models & API keys
                           <ArrowRight className="h-3 w-3" />
@@ -2785,7 +2785,7 @@ export function HomePage({
                     value={newFileName}
                     onChange={(e) => setNewFileName(e.target.value)}
                     placeholder="src/example.ts"
-                    className="h-7 flex-1 rounded border border-slate-200 px-2 font-mono-code text-[11px] focus:border-[#2557e5] focus:outline-none"
+                    className="h-7 flex-1 rounded border border-slate-200 px-2 font-mono-code text-[11px] focus:border-[#111111] focus:outline-none"
                   />
                   <button
                     type="submit"
@@ -2825,7 +2825,7 @@ export function HomePage({
                       value={fileFilter}
                       onChange={(e) => setFileFilter(e.target.value)}
                       placeholder="Filter files..."
-                      className="h-7 w-full rounded border border-slate-200 px-2 text-[11px] focus:border-[#2557e5] focus:outline-none"
+                      className="h-7 w-full rounded border border-slate-200 px-2 text-[11px] focus:border-[#111111] focus:outline-none"
                     />
                   </div>
                   <div className="max-h-40 shrink-0 overflow-y-auto border-b border-slate-200 p-1.5 space-y-0.5">
@@ -2917,7 +2917,7 @@ export function HomePage({
                   <input
                     value={runnerUrl}
                     onChange={(e) => setRunnerUrl(e.target.value)}
-                    className="h-8 w-full rounded-md border border-slate-200 px-2.5 font-mono-code text-[11.5px] focus:border-[#2557e5] focus:outline-none"
+                    className="h-8 w-full rounded-md border border-slate-200 px-2.5 font-mono-code text-[11.5px] focus:border-[#111111] focus:outline-none"
                   />
                 </div>
                 <div>
@@ -2930,7 +2930,7 @@ export function HomePage({
                       value={runnerToken}
                       onChange={(e) => setRunnerToken(e.target.value)}
                       placeholder="Paste token..."
-                      className="h-8 flex-1 rounded-md border border-slate-200 px-2.5 font-mono-code text-[11.5px] focus:border-[#2557e5] focus:outline-none"
+                      className="h-8 flex-1 rounded-md border border-slate-200 px-2.5 font-mono-code text-[11.5px] focus:border-[#111111] focus:outline-none"
                     />
                     <button
                       type="button"
@@ -2950,7 +2950,7 @@ export function HomePage({
                     value={runnerCwd}
                     onChange={(e) => setRunnerCwd(e.target.value)}
                     placeholder="C:\path\to\your-project"
-                    className="h-8 w-full rounded-md border border-slate-200 px-2.5 font-mono-code text-[11.5px] focus:border-[#2557e5] focus:outline-none"
+                    className="h-8 w-full rounded-md border border-slate-200 px-2.5 font-mono-code text-[11.5px] focus:border-[#111111] focus:outline-none"
                   />
                 </div>
                 <div>
@@ -2985,7 +2985,7 @@ export function HomePage({
                           void handleRunCommand();
                         }
                       }}
-                      className="h-8 flex-1 rounded-md border border-slate-200 px-2.5 font-mono-code text-[11.5px] focus:border-[#2557e5] focus:outline-none"
+                      className="h-8 flex-1 rounded-md border border-slate-200 px-2.5 font-mono-code text-[11.5px] focus:border-[#111111] focus:outline-none"
                     />
                     {runnerRunning ? (
                       <button
@@ -3037,7 +3037,7 @@ export function HomePage({
                   value={previewUrlInput}
                   onChange={(e) => setPreviewUrlInput(e.target.value)}
                   placeholder="http://localhost:3000"
-                  className="h-7 flex-1 rounded border border-slate-200 bg-white px-2 font-mono-code text-[11px] focus:border-[#2557e5] focus:outline-none"
+                  className="h-7 flex-1 rounded border border-slate-200 bg-white px-2 font-mono-code text-[11px] focus:border-[#111111] focus:outline-none"
                 />
                 <button
                   type="submit"

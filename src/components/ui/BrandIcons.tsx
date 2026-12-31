@@ -31,10 +31,10 @@ export function DeepSeekMark({ className = 'h-4 w-4' }: { className?: string }) 
     <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
       <path
         d="M3.5 13.8c1.1-3.2 4-5.3 7.5-5.3 2.7 0 4.8 1 6.3 2.6l2.4-.8c.4-.1.8.2.7.6l-.7 2.5c-.6 2.9-3.1 5.1-6.5 5.1H7.9c-2.6 0-4.9-1.9-4.4-4.7Z"
-        fill="#2557e5"
+        fill="#111111"
       />
       <circle cx="15.2" cy="12.4" r="1" fill="#ffffff" />
-      <path d="M10.2 6.4c.5-.8 1.4-1.3 2.4-1.3" stroke="#2557e5" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M10.2 6.4c.5-.8 1.4-1.3 2.4-1.3" stroke="#111111" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
 }

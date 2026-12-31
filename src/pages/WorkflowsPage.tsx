@@ -416,7 +416,7 @@ export function WorkflowsPage({
                       rows={2}
                       value={editInstruction}
                       onChange={(e) => setEditInstruction(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-[#2557e5] focus:outline-none"
+                      className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-[#111111] focus:outline-none"
                     />
                   </div>
 
@@ -491,7 +491,7 @@ export function WorkflowsPage({
                         value={pasteResult}
                         onChange={(e) => setPasteResult(e.target.value)}
                         placeholder="Paste response from DeepSeek / ChatGPT / Claude back into this step..."
-                        className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-[#2557e5] focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-[#111111] focus:outline-none"
                       />
                       <button
                         type="submit"

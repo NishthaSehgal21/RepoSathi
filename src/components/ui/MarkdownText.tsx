@@ -67,7 +67,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
               href={href}
               target="_blank"
               rel="noreferrer noopener"
-              className="font-medium text-[#1e4fd6] underline decoration-[#93b4f7] underline-offset-2 hover:text-[#173cb3]"
+              className="font-medium text-[#111111] underline decoration-[#a1a1aa] underline-offset-2 hover:text-[#0a0a0a]"
             >
               {linkMatch[1]}
             </a>
@@ -206,7 +206,7 @@ export function MarkdownText({ content, className = '' }: { content: string; cla
       blocks.push(
         <blockquote
           key={`bq-${i}`}
-          className="my-2.5 rounded-r-md border-l-[3px] border-[#93b4f7] bg-[#f5f8ff] px-3.5 py-2 text-[13.5px] leading-[1.6] text-slate-700"
+          className="my-2.5 rounded-r-md border-l-[3px] border-[#a1a1aa] bg-[#f4f4f5] px-3.5 py-2 text-[13.5px] leading-[1.6] text-slate-700"
         >
           {quoteLines.map((ql, qi) => (
             <p key={qi} className={qi > 0 ? 'mt-1' : ''}>

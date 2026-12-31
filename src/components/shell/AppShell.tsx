@@ -215,7 +215,7 @@ export function AppShell({
                       className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
                     >
                       <span>No repositories yet</span>
-                      <span className="text-[11px] text-[#2557e5]">Import</span>
+                      <span className="text-[11px] text-[#111111]">Import</span>
                     </button>
                   ) : (
                     projects.map((p) => (

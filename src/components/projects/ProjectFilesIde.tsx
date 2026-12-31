@@ -588,7 +588,7 @@ export function ProjectFilesIde({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filter files..."
-                className="h-7 w-full rounded-md border border-slate-200 bg-white px-2 text-xs focus:border-[#2557e5] focus:outline-none"
+                className="h-7 w-full rounded-md border border-slate-200 bg-white px-2 text-xs focus:border-[#111111] focus:outline-none"
               />
             </div>
           )}
@@ -721,7 +721,7 @@ export function ProjectFilesIde({
                 <button
                   type="button"
                   onClick={onEnableGithubEdit}
-                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#9dbaf8] bg-white px-2.5 text-[11.5px] font-semibold text-[#1e4fd6] hover:bg-blue-50/60 cursor-pointer"
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#a1a1aa] bg-white px-2.5 text-[11.5px] font-semibold text-[#111111] hover:bg-zinc-100/70 cursor-pointer"
                 >
                   <Pencil className="h-3 w-3" /> Enable editing
                 </button>
@@ -755,7 +755,7 @@ export function ProjectFilesIde({
                 }
                 className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-45 cursor-pointer"
               >
-                <Sparkles className="h-3.5 w-3.5 text-[#2557e5]" />
+                <Sparkles className="h-3.5 w-3.5 text-[#111111]" />
                 Explain file
               </button>
             </div>
@@ -854,7 +854,7 @@ export function ProjectFilesIde({
                             line.trim().length === 0
                               ? 'transparent'
                               : i + 1 === cursorLine
-                                ? '#60a5fa'
+                                ? '#a1a1aa'
                                 : 'var(--rs-border-strong)',
                         }}
                       />
@@ -870,7 +870,7 @@ export function ProjectFilesIde({
             <div className="border-t border-slate-200 bg-[#f8fafd] px-4 py-3 text-xs">
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
-                  <Sparkles className="h-3.5 w-3.5 text-[#2557e5]" />
+                  <Sparkles className="h-3.5 w-3.5 text-[#111111]" />
                   {aiBusy
                     ? `Asking ${activeProviderMeta.shortLabel}...`
                     : `${activeProviderMeta.shortLabel} · ${getActiveModelLabel(providerId, aiSettings)}`}
@@ -905,7 +905,7 @@ export function ProjectFilesIde({
               </div>
               {aiBusy ? (
                 <div className="flex items-center gap-2 py-2 text-slate-500">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2557e5]" /> Analyzing {activeFile}...
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#111111]" /> Analyzing {activeFile}...
                 </div>
               ) : aiError ? (
                 <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-red-700">
@@ -927,8 +927,8 @@ export function ProjectFilesIde({
             }}
             className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white px-3 py-2.5"
           >
-            <div className="flex min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-[#f8fafd] px-3 py-1.5 focus-within:border-[#2557e5]">
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#2557e5]" />
+            <div className="flex min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-[#f8fafd] px-3 py-1.5 focus-within:border-[#111111]">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#111111]" />
               <input
                 type="text"
                 value={aiPrompt}
@@ -1131,7 +1131,7 @@ export function ProjectFilesIde({
                 value={commitMessage}
                 onChange={(e) => setCommitMessage(e.target.value)}
                 placeholder={`Update ${activeFile}`}
-                className="h-9 w-full rounded-lg border border-slate-200 px-3 text-xs focus:border-[#2557e5] focus:outline-none"
+                className="h-9 w-full rounded-lg border border-slate-200 px-3 text-xs focus:border-[#111111] focus:outline-none"
               />
             </div>
 

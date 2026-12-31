@@ -679,7 +679,7 @@ export function ProjectsPage({
               onClick={() => void handleOpenLocalFolder()}
               className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-[13px] font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
             >
-              <FolderOpen className="h-4 w-4 text-[#2557e5]" />
+              <FolderOpen className="h-4 w-4 text-[#111111]" />
               Open local
             </button>
             <button
@@ -756,7 +756,7 @@ export function ProjectsPage({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Find a project..."
-              className="h-10 w-full rounded-lg border border-slate-200/90 bg-white pr-3 pl-9 text-[13.5px] text-slate-900 placeholder:text-slate-400 focus:border-[#2557e5] focus:outline-none"
+              className="h-10 w-full rounded-lg border border-slate-200/90 bg-white pr-3 pl-9 text-[13.5px] text-slate-900 placeholder:text-slate-400 focus:border-[#111111] focus:outline-none"
             />
           </div>
 
@@ -859,7 +859,7 @@ export function ProjectsPage({
                       className="rs-focus-ring flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-left transition-colors cursor-pointer"
                       style={{
                         backgroundColor: active ? 'var(--rs-blue-soft)' : 'transparent',
-                        border: active ? '1px solid rgba(96, 165, 250, 0.42)' : '1px solid transparent',
+                        border: active ? '1px solid rgba(161, 161, 170, 0.42)' : '1px solid transparent',
                       }}
                     >
                       <span className="flex min-w-0 items-center gap-3">
@@ -982,8 +982,8 @@ export function ProjectsPage({
                         ? void handleRefreshLocal()
                         : selectedRemote && void handleSyncRemote(selectedRemote)
                     }
-                    className="rs-focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg border bg-white px-3.5 text-[13px] font-semibold transition-colors hover:bg-blue-50/60 disabled:opacity-60 cursor-pointer"
-                    style={{ borderColor: 'rgba(96, 165, 250, 0.45)', color: 'var(--rs-blue-ink)' }}
+                    className="rs-focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg border bg-white px-3.5 text-[13px] font-semibold transition-colors hover:bg-zinc-100/70 disabled:opacity-60 cursor-pointer"
+                    style={{ borderColor: 'rgba(161, 161, 170, 0.45)', color: 'var(--rs-blue-ink)' }}
                   >
                     <RefreshCw
                       className={`h-3.5 w-3.5 ${syncingKey === activeKey ? 'animate-spin' : ''}`}
@@ -1059,7 +1059,7 @@ export function ProjectsPage({
                                 onClick={() => void fetchRemoteStructure(selectedRemote.id)}
                                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
                               >
-                                <Folder className="h-3.5 w-3.5 text-[#2557e5]" />
+                                <Folder className="h-3.5 w-3.5 text-[#111111]" />
                                 Load structure
                               </button>
                             ) : (
@@ -1084,7 +1084,7 @@ export function ProjectsPage({
                                 {summarizing ? (
                                   <Loader2 className="h-3 w-3 animate-spin" />
                                 ) : (
-                                  <Sparkles className="h-3 w-3 text-[#2557e5]" />
+                                  <Sparkles className="h-3 w-3 text-[#111111]" />
                                 )}
                                 {activeSummary ? 'Refresh' : 'Generate'}
                               </button>
@@ -1116,7 +1116,7 @@ export function ProjectsPage({
                                     );
                                     navigate('/');
                                   }}
-                                  className="flex w-full items-center gap-2.5 rounded-md py-1 text-left text-[13.5px] font-medium text-slate-800 hover:text-[#1e4fd6] cursor-pointer"
+                                  className="flex w-full items-center gap-2.5 rounded-md py-1 text-left text-[13.5px] font-medium text-slate-800 hover:text-[#111111] cursor-pointer"
                                 >
                                   <Workflow
                                     className="h-4 w-4 shrink-0"
@@ -1134,8 +1134,8 @@ export function ProjectsPage({
                               onAskProject(isLocalSelected ? null : selectedRemote?.id ?? null);
                               navigate('/');
                             }}
-                            className="rs-focus-ring inline-flex h-10 items-center gap-2 rounded-lg border bg-white px-4 text-[13.5px] font-semibold transition-colors hover:bg-blue-50/60 cursor-pointer"
-                            style={{ borderColor: 'rgba(96, 165, 250, 0.45)', color: 'var(--rs-blue-ink)' }}
+                            className="rs-focus-ring inline-flex h-10 items-center gap-2 rounded-lg border bg-white px-4 text-[13.5px] font-semibold transition-colors hover:bg-zinc-100/70 cursor-pointer"
+                            style={{ borderColor: 'rgba(161, 161, 170, 0.45)', color: 'var(--rs-blue-ink)' }}
                           >
                             <Sparkles className="h-4 w-4" />
                             Ask about this project

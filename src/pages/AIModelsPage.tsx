@@ -178,7 +178,7 @@ function ToggleSwitch({
     >
       <span
         className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
-        style={{ backgroundColor: checked ? '#2557e5' : '#cbd5e1' }}
+        style={{ backgroundColor: checked ? 'var(--rs-blue)' : 'var(--rs-border-strong)' }}
       >
         <span
           className="inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform"
@@ -648,7 +648,7 @@ export function AIModelsPage({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search models..."
-                className="h-10 w-full rounded-lg border border-slate-200/90 bg-white pr-3 pl-10 text-[13.5px] text-slate-900 placeholder:text-slate-400 focus:border-[#2557e5] focus:outline-none"
+                className="h-10 w-full rounded-lg border border-slate-200/90 bg-white pr-3 pl-10 text-[13.5px] text-slate-900 placeholder:text-slate-400 focus:border-[#111111] focus:outline-none"
               />
             </div>
 
@@ -661,7 +661,7 @@ export function AIModelsPage({
                   }`}
                   style={{
                     backgroundColor: ollamaIsDefault ? 'var(--rs-blue-soft)' : 'var(--rs-bg-surface)',
-                    border: ollamaIsDefault ? '1px solid #60a5fa66' : '1px solid var(--rs-border)',
+                    border: ollamaIsDefault ? '1px solid #a1a1aa66' : '1px solid var(--rs-border)',
                   }}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3.5">
@@ -680,7 +680,7 @@ export function AIModelsPage({
                           aria-label="Local Ollama model"
                           value={ollamaModel || detectedLocal[0]}
                           onChange={(e) => handleSelectOllamaModel(e.target.value)}
-                          className="mt-0.5 h-6 rounded border border-slate-200 bg-[#f1f5fb] px-1.5 font-mono-code text-[11px] text-slate-700 focus:border-[#2557e5] focus:outline-none cursor-pointer"
+                          className="mt-0.5 h-6 rounded border border-slate-200 bg-[#f1f5fb] px-1.5 font-mono-code text-[11px] text-slate-700 focus:border-[#111111] focus:outline-none cursor-pointer"
                         >
                           {detectedLocal.map((name) => (
                             <option key={name} value={name}>
@@ -752,7 +752,7 @@ export function AIModelsPage({
                     }`}
                     style={{
                       backgroundColor: isDef ? 'var(--rs-blue-soft)' : 'var(--rs-bg-surface)',
-                      border: isDef ? '1px solid #60a5fa66' : rowErr ? '1px solid #f59e0b' : '1px solid var(--rs-border)',
+                      border: isDef ? '1px solid #a1a1aa66' : rowErr ? '1px solid #f59e0b' : '1px solid var(--rs-border)',
                     }}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -899,7 +899,7 @@ export function AIModelsPage({
                           className="rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors cursor-pointer"
                           style={{
                             backgroundColor: isSelected ? 'var(--rs-blue-soft)' : 'var(--rs-bg-surface)',
-                            borderColor: isSelected ? '#60a5fa' : 'var(--rs-border)',
+                            borderColor: isSelected ? '#a1a1aa' : 'var(--rs-border)',
                             color: isSelected ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
                           }}
                         >
@@ -922,7 +922,7 @@ export function AIModelsPage({
                     value={draft.displayName}
                     onChange={(e) => setDraft({ ...draft, displayName: e.target.value })}
                     placeholder="e.g. My NVIDIA / Gemini"
-                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-[13px] text-slate-900 focus:border-[#2557e5] focus:outline-none"
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-[13px] text-slate-900 focus:border-[#111111] focus:outline-none"
                   />
                 </div>
 
@@ -932,8 +932,8 @@ export function AIModelsPage({
                     (p) => p.url && p.url === draft.endpoint && p.providerId === draft.providerId
                   );
                   return (
-                    <div className="space-y-1.5 rounded-lg border border-[#c7dafc] bg-[#f5f8ff] p-3">
-                      <label htmlFor="mdl-key" className="block text-[11.5px] font-bold text-[#1e4fd6]">
+                    <div className="space-y-1.5 rounded-lg border border-[#d4d4d8] bg-[#f4f4f5] p-3">
+                      <label htmlFor="mdl-key" className="block text-[11.5px] font-bold text-[#111111]">
                         3. Paste your API key here
                       </label>
                       <div className="relative">
@@ -943,7 +943,7 @@ export function AIModelsPage({
                           value={draft.apiKey}
                           onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
                           placeholder={matchedPreset?.keyPlaceholder ?? 'Paste your API key'}
-                          className="h-9 w-full rounded-lg border border-[#b6cef8] bg-white pr-9 pl-3 font-mono-code text-[12px] text-slate-900 focus:border-[#2557e5] focus:outline-none"
+                          className="h-9 w-full rounded-lg border border-[#d4d4d8] bg-white pr-9 pl-3 font-mono-code text-[12px] text-slate-900 focus:border-[#111111] focus:outline-none"
                         />
                         <button
                           type="button"
@@ -972,7 +972,7 @@ export function AIModelsPage({
                     value={draft.modelId}
                     onChange={(e) => setDraft({ ...draft, modelId: e.target.value })}
                     placeholder={draft.providerId === 'gemini' ? 'gemini-4-hydrogen' : 'gpt-4o-mini'}
-                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono-code text-[12px] text-slate-900 focus:border-[#2557e5] focus:outline-none"
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono-code text-[12px] text-slate-900 focus:border-[#111111] focus:outline-none"
                   />
                   {draft.providerId === 'gemini' && (
                     <div className="mt-1.5 flex flex-wrap gap-1">
@@ -1011,7 +1011,7 @@ export function AIModelsPage({
                     <button
                       type="button"
                       onClick={() => setShowAdvancedUrl((v) => !v)}
-                      className="text-[11px] font-medium text-slate-500 hover:text-[#1e4fd6] cursor-pointer"
+                      className="text-[11px] font-medium text-slate-500 hover:text-[#111111] cursor-pointer"
                     >
                       {showAdvancedUrl ? '▾ Hide API URL' : '▸ Change API URL (advanced)'}
                     </button>
@@ -1021,7 +1021,7 @@ export function AIModelsPage({
                         value={draft.endpoint}
                         onChange={(e) => setDraft({ ...draft, endpoint: e.target.value })}
                         placeholder="https://api.openai.com/v1"
-                        className="mt-1.5 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono-code text-[12px] text-slate-900 focus:border-[#2557e5] focus:outline-none"
+                        className="mt-1.5 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono-code text-[12px] text-slate-900 focus:border-[#111111] focus:outline-none"
                       />
                     )}
                   </div>
@@ -1033,7 +1033,7 @@ export function AIModelsPage({
                       type="checkbox"
                       checked={draft.isDefault}
                       onChange={(e) => setDraft({ ...draft, isDefault: e.target.checked })}
-                      className="h-4 w-4 rounded border-slate-300 accent-[#2557e5]"
+                      className="h-4 w-4 rounded border-slate-300 accent-[#111111]"
                     />
                     Use as default
                   </label>
@@ -1050,7 +1050,7 @@ export function AIModelsPage({
                       step={0.1}
                       value={draft.temperature}
                       onChange={(e) => setDraft({ ...draft, temperature: Number(e.target.value) })}
-                      className="h-8 w-[66px] rounded-lg border border-slate-200 bg-white px-2 text-center font-mono-code text-[12px] focus:border-[#2557e5] focus:outline-none"
+                      className="h-8 w-[66px] rounded-lg border border-slate-200 bg-white px-2 text-center font-mono-code text-[12px] focus:border-[#111111] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1062,8 +1062,8 @@ export function AIModelsPage({
                   type="button"
                   disabled={testing}
                   onClick={() => void handleTestConnection()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-white px-3.5 text-[12.5px] font-semibold hover:bg-blue-50/60 disabled:opacity-50 cursor-pointer"
-                  style={{ borderColor: '#9dbaf8', color: 'var(--rs-blue-ink)' }}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-white px-3.5 text-[12.5px] font-semibold hover:bg-zinc-100/70 disabled:opacity-50 cursor-pointer"
+                  style={{ borderColor: '#a1a1aa', color: 'var(--rs-blue-ink)' }}
                 >
                   {testing ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />

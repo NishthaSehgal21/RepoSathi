@@ -71,7 +71,7 @@ export function LoginPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-[#2557e5] focus:outline-none"
+            className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-[#111111] focus:outline-none"
           />
         </div>
         <PasswordInput id="login-password" label="Password" value={password} onChange={setPassword} required />
@@ -124,11 +124,11 @@ export function SignupPage() {
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <div>
           <label htmlFor="su-name" className="mb-1 block text-xs font-medium text-slate-700">Full name</label>
-          <input id="su-name" type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your name" className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-[#2557e5] focus:outline-none" />
+          <input id="su-name" type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your name" className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-[#111111] focus:outline-none" />
         </div>
         <div>
           <label htmlFor="su-email" className="mb-1 block text-xs font-medium text-slate-700">Email</label>
-          <input id="su-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-[#2557e5] focus:outline-none" />
+          <input id="su-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-[#111111] focus:outline-none" />
         </div>
         <PasswordInput id="su-password" label="Password (min 8 chars)" value={password} onChange={setPassword} minLength={8} autoComplete="new-password" required />
         {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>}

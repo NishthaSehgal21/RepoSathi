@@ -233,7 +233,7 @@ export function AsciiDepthMatrix({
         className="pointer-events-none absolute inset-0"
         style={{
           background:
-            'radial-gradient(circle at 50% 48%, rgba(59,130,246,0.16) 0%, rgba(24,24,24,0.4) 45%, rgba(10,10,10,0.92) 100%)',
+            'radial-gradient(circle at 50% 48%, rgba(255,255,255,0.08) 0%, rgba(24,24,24,0.4) 45%, rgba(10,10,10,0.92) 100%)',
         }}
       />
 
@@ -251,7 +251,7 @@ export function AsciiDepthMatrix({
       {/* Active chapter readout in scene */}
       <div className="absolute right-5 bottom-5 left-5 z-20 flex flex-wrap items-end justify-between gap-2 border-t border-white/10 pt-3">
         <div>
-          <div className="font-mono-code text-[10px] tracking-[0.14em] text-[#93c5fd] uppercase">
+          <div className="font-mono-code text-[10px] tracking-[0.14em] text-[#e4e4e7] uppercase">
             {chapterTag}
           </div>
           <div className="mt-0.5 text-sm font-medium text-[#f1eee7]">
@@ -272,7 +272,7 @@ const ARCH_LAYERS = [
     title: 'Browser Workspace',
     detail: 'Home Dual AI · @Repo picker · Photo paste · Local Folder Editor · Light & Dark UI',
     tag: 'localStorage keys',
-    accent: '#3b82f6',
+    accent: '#f1eee7',
   },
   {
     code: 'LAYER 02',
