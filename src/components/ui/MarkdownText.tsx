@@ -103,7 +103,15 @@ function isTableSeparator(line: string): boolean {
   return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
 }
 
-export function MarkdownText({ content, className = '' }: { content: string; className?: string }) {
+export function MarkdownText({
+  content,
+  className = '',
+  orderedListStart,
+}: {
+  content: string;
+  className?: string;
+  orderedListStart?: number;
+}) {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   const blocks: ReactNode[] = [];
   let i = 0;
@@ -244,19 +252,24 @@ export function MarkdownText({ content, className = '' }: { content: string; cla
       continue;
     }
 
-    // Ordered list (1. 2. ...)
+    // Ordered list (1. 2. ...) — preserves explicit numbering (e.g. "2. Commit") across split code blocks
     if (/^\s*\d+[.)]\s+/.test(line)) {
-      const items: string[] = [];
+      const items: Array<{ num: number; text: string }> = [];
       while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
-        const lm = lines[i].match(/^\s*\d+[.)]\s+(.*)$/);
-        if (lm) items.push(lm[1]);
+        const lm = lines[i].match(/^\s*(\d+)[.)]\s+(.*)$/);
+        if (lm) items.push({ num: Number(lm[1]), text: lm[2] });
         i += 1;
       }
+      const startNum = orderedListStart ?? items[0]?.num ?? 1;
       blocks.push(
-        <ol key={`ol-${i}`} className="my-2 space-y-1.5 pl-5 list-decimal marker:font-medium marker:text-slate-500">
+        <ol
+          key={`ol-${i}`}
+          start={startNum}
+          className="my-2 space-y-1.5 pl-5 list-decimal marker:font-medium marker:text-neutral-500"
+        >
           {items.map((item, li) => (
             <li key={li} className="leading-[1.65] text-slate-800">
-              {renderInline(item, `ol-${i}-${li}`)}
+              {renderInline(item.text, `ol-${i}-${li}`)}
             </li>
           ))}
         </ol>

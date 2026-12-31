@@ -1735,65 +1735,89 @@ export function HomePage({
                               ))}
                             </div>
                           )}
-                          {splitMessageSegments(msg.content).map((seg, idx) => {
-                            if (seg.type === 'text') {
-                              const cleaned = seg.text.trim();
-                              if (!cleaned) return null;
-                              return isUser ? (
-                                <div key={idx} className="whitespace-pre-wrap leading-[1.6]">
-                                  {cleaned}
-                                </div>
-                              ) : (
-                                <MarkdownText key={idx} content={cleaned} />
-                              );
-                            }
-                            const key = `${msg.id}-${idx}`;
-                            return (
-                              <div
-                                key={key}
-                                className="overflow-hidden rounded-lg border border-slate-200 bg-slate-950 text-slate-100"
-                              >
-                                <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-1.5 text-[11px]">
-                                  <span className="font-mono-code text-slate-400">
-                                    {seg.filePath || seg.language || 'code'}
-                                  </span>
-                                  <div className="flex items-center gap-1.5">
-                                    {!isUser && (
+                          {(() => {
+                            let nextOrderedNum = 1;
+                            return splitMessageSegments(msg.content).map((seg, idx) => {
+                              if (seg.type === 'text') {
+                                const cleaned = seg.text.trim();
+                                if (!cleaned) return null;
+                                if (isUser) {
+                                  return (
+                                    <div key={idx} className="whitespace-pre-wrap leading-[1.6]">
+                                      {cleaned}
+                                    </div>
+                                  );
+                                }
+                                const startsOrdered = /^\s*(\d+)[.)]\s+/.exec(cleaned);
+                                const explicitNum = startsOrdered ? Number(startsOrdered[1]) : null;
+                                const listStart =
+                                  explicitNum !== null
+                                    ? explicitNum === 1 && nextOrderedNum > 1
+                                      ? nextOrderedNum
+                                      : explicitNum
+                                    : undefined;
+                                if (explicitNum !== null) {
+                                  const count = cleaned
+                                    .split('\n')
+                                    .filter((l) => /^\s*\d+[.)]\s+/.test(l)).length;
+                                  nextOrderedNum = (listStart ?? explicitNum) + Math.max(1, count);
+                                }
+                                return (
+                                  <MarkdownText
+                                    key={idx}
+                                    content={cleaned}
+                                    orderedListStart={listStart}
+                                  />
+                                );
+                              }
+                              const key = `${msg.id}-${idx}`;
+                              return (
+                                <div
+                                  key={key}
+                                  className="overflow-hidden rounded-lg border border-[#262626] bg-[#070707] text-[#f5f5f5]"
+                                >
+                                  <div className="flex items-center justify-between gap-2 border-b border-[#262626] bg-[#111111] px-3 py-1.5 text-[11px]">
+                                    <span className="font-mono-code text-[#a3a3a3]">
+                                      {seg.filePath || seg.language || 'code'}
+                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                      {!isUser && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            void handleApplyCode(seg.code, seg.filePath)
+                                          }
+                                          className="inline-flex items-center gap-1 rounded bg-[#fafafa] px-2 py-0.5 text-[10.5px] font-semibold text-[#0a0a0a] hover:bg-[#e5e5e5] cursor-pointer"
+                                        >
+                                          <Code2 className="h-3 w-3" />
+                                          Apply{seg.filePath ? ` to ${seg.filePath}` : ''}
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
-                                        onClick={() =>
-                                          void handleApplyCode(seg.code, seg.filePath)
-                                        }
-                                        className="inline-flex items-center gap-1 rounded bg-[#111111] px-2 py-0.5 text-[10.5px] font-medium text-white hover:bg-[#27272a] cursor-pointer"
+                                        onClick={async () => {
+                                          await navigator.clipboard.writeText(seg.code).catch(() => {});
+                                          setCopiedKey(key);
+                                          window.setTimeout(() => setCopiedKey(null), 1500);
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded border border-[#333333] bg-[#1c1c1c] px-2 py-0.5 text-[10.5px] text-[#e5e5e5] hover:bg-[#2a2a2a] cursor-pointer"
                                       >
-                                        <Code2 className="h-3 w-3" />
-                                        Apply{seg.filePath ? ` to ${seg.filePath}` : ''}
+                                        {copiedKey === key ? (
+                                          <Check className="h-3 w-3 text-[#fafafa]" />
+                                        ) : (
+                                          <Copy className="h-3 w-3" />
+                                        )}
+                                        {copiedKey === key ? 'Copied' : 'Copy'}
                                       </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={async () => {
-                                        await navigator.clipboard.writeText(seg.code).catch(() => {});
-                                        setCopiedKey(key);
-                                        window.setTimeout(() => setCopiedKey(null), 1500);
-                                      }}
-                                      className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10.5px] text-slate-200 hover:bg-slate-700 cursor-pointer"
-                                    >
-                                      {copiedKey === key ? (
-                                        <Check className="h-3 w-3 text-emerald-400" />
-                                      ) : (
-                                        <Copy className="h-3 w-3" />
-                                      )}
-                                      {copiedKey === key ? 'Copied' : 'Copy'}
-                                    </button>
+                                    </div>
                                   </div>
+                                  <pre className="max-h-72 overflow-auto bg-[#070707] p-3.5 font-mono-code text-[12px] leading-[1.65] text-[#f5f5f5]">
+                                    {seg.code}
+                                  </pre>
                                 </div>
-                                <pre className="max-h-72 overflow-auto p-3 font-mono-code text-[11.5px] leading-relaxed">
-                                  {seg.code}
-                                </pre>
-                              </div>
-                            );
-                          })}
+                              );
+                            });
+                          })()}
                         </div>
                       </div>
                     </div>
@@ -2904,7 +2928,7 @@ export function HomePage({
                 <p className="mt-1">
                   Browsers cannot run terminal commands directly. Start RepoSathi&apos;s local bridge in your terminal:
                 </p>
-                <pre className="mt-2 rounded bg-slate-900 px-2.5 py-1.5 font-mono-code text-[11px] text-slate-100">
+                <pre className="mt-2 rounded border border-[#262626] bg-[#070707] px-2.5 py-1.5 font-mono-code text-[11px] text-[#f5f5f5]">
                   npm run runner
                 </pre>
               </div>
@@ -3016,7 +3040,7 @@ export function HomePage({
                 </div>
               )}
 
-              <pre className="min-h-[160px] flex-1 overflow-auto rounded-lg bg-slate-950 p-3 font-mono-code text-[11px] leading-relaxed text-slate-100 whitespace-pre-wrap">
+              <pre className="min-h-[160px] flex-1 overflow-auto rounded-lg border border-[#262626] bg-[#070707] p-3 font-mono-code text-[11px] leading-relaxed text-[#f5f5f5] whitespace-pre-wrap">
                 {runnerOutput || 'Output will appear here when a command runs.'}
               </pre>
             </div>

@@ -510,19 +510,19 @@ export function LandingPage() {
             </div>
 
             {/* Interactive Dark IDE Inspector */}
-            <div className="flex flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#111112] lg:col-span-7">
-              <div className="flex h-10 items-center justify-between border-b border-white/10 bg-[#18181a] px-3.5 font-mono-code text-[10.5px] tracking-[0.08em] text-[#f1eee7]/60">
+            <div className="flex flex-col overflow-hidden rounded-2xl border border-[#262626] bg-[#070707] lg:col-span-7">
+              <div className="flex h-10 items-center justify-between border-b border-[#262626] bg-[#111111] px-3.5 font-mono-code text-[10.5px] tracking-[0.08em] text-[#a3a3a3]">
                 <div className="flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
                   <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
                   <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
                   <span className="ml-2 uppercase">RepoSathi Architecture</span>
                 </div>
-                <span className="hidden text-[#e4e4e7] sm:inline">{currentIde.label}</span>
+                <span className="hidden text-[#e5e5e5] sm:inline">{currentIde.label}</span>
               </div>
 
               <div className="grid flex-1 grid-cols-1 sm:grid-cols-[200px_minmax(0,1fr)]">
-                <div className="border-b border-white/10 bg-[#141416] p-2 sm:border-r sm:border-b-0">
+                <div className="border-b border-[#262626] bg-[#0c0c0c] p-2 sm:border-r sm:border-b-0">
                   {IDE_FILES.map((file, idx) => {
                     const active = idx === selectedIdeIdx;
                     return (
@@ -549,7 +549,7 @@ export function LandingPage() {
                   <pre className="flex-1 overflow-x-auto p-4 font-mono-code text-[12px] leading-[1.68] text-[#e2e8f0]">
                     {currentIde.code}
                   </pre>
-                  <div className="border-t border-white/10 bg-[#0c0c0d] px-4 py-2 font-mono-code text-[10.5px] text-[#f1eee7]/55">
+                  <div className="border-t border-[#262626] bg-[#050505] px-4 py-2 font-mono-code text-[10.5px] text-[#a3a3a3]">
                     <span className="text-[#10b981]">$</span> npm run runner · ready for local git commit &amp; push
                   </div>
                 </div>
