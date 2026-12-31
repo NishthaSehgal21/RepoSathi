@@ -68,6 +68,7 @@ export const BUILDER_PROVIDERS: ProviderPreset[] = [
 export interface LocalAISettings {
   ollamaBaseUrl: string;
   ollamaModel: string;
+  ollamaEnabled?: boolean;
   openaiBaseUrl: string;
   openaiApiKey: string;
   openaiModel: string;
@@ -85,6 +86,7 @@ export interface ConfiguredAIModel {
   apiKey: string;
   temperature: number;
   isDefault: boolean;
+  enabled?: boolean;
   lastStatus: 'ready' | 'offline' | 'not_configured' | 'unchecked';
   lastCheckedAt?: string;
 }
@@ -97,7 +99,8 @@ export function loadConfiguredModels(): ConfiguredAIModel[] {
     const raw = window.localStorage.getItem(MODELS_REGISTRY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as ConfiguredAIModel[];
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((m) => ({ ...m, enabled: m.enabled ?? true }));
   } catch {
     return [];
   }
@@ -106,9 +109,10 @@ export function loadConfiguredModels(): ConfiguredAIModel[] {
 export function saveConfiguredModels(models: ConfiguredAIModel[]): void {
   try {
     window.localStorage.setItem(MODELS_REGISTRY_KEY, JSON.stringify(models));
-    // Sync default (or first) model back into reposathi_ai_settings_v1 so Home & Projects use it immediately.
+    // Sync default enabled model back into reposathi_ai_settings_v1 so Home & Projects use it immediately.
     const nextSettings = loadAISettings();
-    const def = models.find((m) => m.isDefault) ?? models[0];
+    const enabled = models.filter((m) => m.enabled ?? true);
+    const def = enabled.find((m) => m.isDefault) ?? enabled[0];
     if (def) {
       nextSettings.temperature = def.temperature;
       if (def.providerId === 'local_ollama') {
@@ -132,6 +136,7 @@ export function saveConfiguredModels(models: ConfiguredAIModel[]): void {
 export const DEFAULT_AI_SETTINGS: LocalAISettings = {
   ollamaBaseUrl: 'http://127.0.0.1:11434',
   ollamaModel: 'qwen2.5-coder:7b',
+  ollamaEnabled: true,
   openaiBaseUrl: 'https://api.deepseek.com/v1',
   openaiApiKey: '',
   openaiModel: 'deepseek-chat',
@@ -369,6 +374,9 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
   ];
 
   if (providerId === 'local_ollama') {
+    if (settings.ollamaEnabled === false) {
+      throw new Error('Local Ollama is turned off in AI Models. Toggle it ON to use it.');
+    }
     const model = modelOverride || settings.ollamaModel || 'qwen2.5-coder:7b';
     const endpoint = useLocalViteOllamaProxy(settings.ollamaBaseUrl)
       ? '/api/ollama/chat'
