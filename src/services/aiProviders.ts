@@ -59,9 +59,61 @@ export interface LocalAISettings {
   openaiModel: string;
   geminiApiKey: string;
   geminiModel: string;
+  temperature?: number;
+}
+
+export interface ConfiguredAIModel {
+  id: string;
+  displayName: string;
+  providerId: BuilderProviderId;
+  modelId: string;
+  endpoint: string;
+  apiKey: string;
+  temperature: number;
+  isDefault: boolean;
+  lastStatus: 'ready' | 'offline' | 'not_configured' | 'unchecked';
+  lastCheckedAt?: string;
 }
 
 const SETTINGS_KEY = 'reposathi_ai_settings_v1';
+const MODELS_REGISTRY_KEY = 'reposathi_models_registry_v1';
+
+export function loadConfiguredModels(): ConfiguredAIModel[] {
+  try {
+    const raw = window.localStorage.getItem(MODELS_REGISTRY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as ConfiguredAIModel[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveConfiguredModels(models: ConfiguredAIModel[]): void {
+  try {
+    window.localStorage.setItem(MODELS_REGISTRY_KEY, JSON.stringify(models));
+    // Sync default (or first) model back into reposathi_ai_settings_v1 so Home & Projects use it immediately.
+    const nextSettings = loadAISettings();
+    const def = models.find((m) => m.isDefault) ?? models[0];
+    if (def) {
+      nextSettings.temperature = def.temperature;
+      if (def.providerId === 'local_ollama') {
+        nextSettings.ollamaBaseUrl = def.endpoint || 'http://127.0.0.1:11434';
+        nextSettings.ollamaModel = def.modelId;
+      } else if (def.providerId === 'openai_compat') {
+        nextSettings.openaiBaseUrl = def.endpoint || 'https://api.deepseek.com/v1';
+        nextSettings.openaiModel = def.modelId;
+        if (def.apiKey) nextSettings.openaiApiKey = def.apiKey;
+      } else if (def.providerId === 'gemini') {
+        nextSettings.geminiModel = def.modelId;
+        if (def.apiKey) nextSettings.geminiApiKey = def.apiKey;
+      }
+      saveAISettings(nextSettings);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export const DEFAULT_AI_SETTINGS: LocalAISettings = {
   ollamaBaseUrl: 'http://127.0.0.1:11434',
@@ -233,6 +285,9 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
         model,
         messages: fullMessages,
         stream: false,
+        ...(typeof settings.temperature === 'number'
+          ? { options: { temperature: settings.temperature } }
+          : {}),
       }),
     });
     if (!res.ok) {
@@ -270,6 +325,9 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
       body: JSON.stringify({
         model,
         messages: fullMessages,
+        ...(typeof settings.temperature === 'number'
+          ? { temperature: settings.temperature }
+          : {}),
       }),
     });
     if (!res.ok) {
@@ -305,6 +363,9 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents,
+      ...(typeof settings.temperature === 'number'
+        ? { generationConfig: { temperature: settings.temperature } }
+        : {}),
     }),
   });
   if (!res.ok) {
