@@ -532,8 +532,8 @@ export function ProjectFilesIde({
           className="flex h-[26px] w-full items-center gap-2 rounded-md pr-2 text-left text-[12.5px] transition-colors cursor-pointer"
           style={{
             paddingLeft: `${depth * 14 + 22}px`,
-            backgroundColor: active ? '#e4ecfc' : 'transparent',
-            color: active ? '#1e4fd6' : '#334155',
+            backgroundColor: active ? 'var(--rs-blue-soft)' : 'transparent',
+            color: active ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
             fontWeight: active ? 600 : 400,
           }}
         >
@@ -611,8 +611,8 @@ export function ProjectFilesIde({
                     onClick={() => void openFile(f.path)}
                     className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] hover:bg-slate-200/50 cursor-pointer"
                     style={{
-                      backgroundColor: activeFile === f.path ? '#e4ecfc' : undefined,
-                      color: activeFile === f.path ? '#1e4fd6' : '#334155',
+                      backgroundColor: activeFile === f.path ? 'var(--rs-blue-soft)' : undefined,
+                      color: activeFile === f.path ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
                     }}
                   >
                     <FileTypeBadge path={f.path} />
@@ -668,8 +668,8 @@ export function ProjectFilesIde({
                     className="group relative flex h-full shrink-0 items-center gap-2 border-r border-slate-200/80 px-3 text-[12px]"
                     style={{
                       backgroundColor: active ? 'var(--rs-bg-surface)' : 'transparent',
-                      borderTop: active ? '2px solid #2557e5' : '2px solid transparent',
-                      color: active ? '#0f172a' : '#475569',
+                      borderTop: active ? '2px solid var(--rs-blue)' : '2px solid transparent',
+                      color: active ? 'var(--rs-text)' : 'var(--rs-text-secondary)',
                       fontWeight: active ? 600 : 400,
                     }}
                   >
@@ -781,7 +781,7 @@ export function ProjectFilesIde({
                   {lines.map((_, i) => (
                     <div
                       key={i}
-                      style={{ color: i + 1 === cursorLine ? '#1e4fd6' : undefined }}
+                      style={{ color: i + 1 === cursorLine ? 'var(--rs-blue-ink)' : undefined }}
                     >
                       {i + 1}
                     </div>
@@ -817,11 +817,11 @@ export function ProjectFilesIde({
                         key={i}
                         onClick={() => setCursorLine(lineNo)}
                         className="flex cursor-pointer"
-                        style={{ backgroundColor: active ? '#eef4ff' : undefined }}
+                        style={{ backgroundColor: active ? 'var(--rs-blue-soft)' : undefined }}
                       >
                         <span
                           className="w-12 shrink-0 select-none pr-4 text-right tabular-nums"
-                          style={{ color: active ? '#2557e5' : '#94a3b8' }}
+                          style={{ color: active ? 'var(--rs-blue-ink)' : 'var(--rs-text-muted)' }}
                         >
                           {lineNo}
                         </span>
@@ -854,8 +854,8 @@ export function ProjectFilesIde({
                             line.trim().length === 0
                               ? 'transparent'
                               : i + 1 === cursorLine
-                                ? '#93b4f7'
-                                : '#cbd5e1',
+                                ? '#60a5fa'
+                                : 'var(--rs-border-strong)',
                         }}
                       />
                     );
@@ -980,7 +980,7 @@ export function ProjectFilesIde({
                       className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-50 cursor-pointer"
                       style={{
                         fontWeight: providerId === 'local_ollama' ? 600 : 400,
-                        color: providerId === 'local_ollama' ? '#1e4fd6' : '#334155',
+                        color: providerId === 'local_ollama' ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
                       }}
                     >
                       <span>Local Ollama</span>
@@ -1008,7 +1008,7 @@ export function ProjectFilesIde({
                           className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-50 cursor-pointer"
                           style={{
                             fontWeight: active ? 600 : 400,
-                            color: active ? '#1e4fd6' : '#334155',
+                            color: active ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
                           }}
                         >
                           <span className="truncate">{m.displayName}</span>
@@ -1026,7 +1026,7 @@ export function ProjectFilesIde({
                     className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-50 cursor-pointer"
                     style={{
                       fontWeight: providerId === 'manual_chatbot' ? 600 : 400,
-                      color: providerId === 'manual_chatbot' ? '#1e4fd6' : '#334155',
+                      color: providerId === 'manual_chatbot' ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
                     }}
                   >
                     <span>Manual copy / paste</span>

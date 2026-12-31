@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { authApi } from '../services/authApi';
 import { useAuth } from '../context/AuthContext';
+import { loadAISettings } from '../services/aiProviders';
 import { GitHubMark, LinearMark, OllamaMark } from '../components/ui/BrandIcons';
 
 interface IntegrationsPageProps {
@@ -94,12 +95,11 @@ export function IntegrationsPage({ onToast }: IntegrationsPageProps) {
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold text-slate-900">GitHub</span>
                   <span
-                    className="rounded-full px-2 py-0.5 text-[11px] font-medium"
-                    style={
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                       ghConnected
-                        ? { backgroundColor: '#dcfce7', color: '#166534' }
-                        : { backgroundColor: '#edf0f5', color: '#475569' }
-                    }
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-slate-200 bg-slate-100 text-slate-600'
+                    }`}
                   >
                     {ghConnected ? `Connected (${ghHandle})` : 'Not connected'}
                   </span>
@@ -171,7 +171,7 @@ export function IntegrationsPage({ onToast }: IntegrationsPageProps) {
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
-                  Runs <span className="font-mono-code">deepseek-r1:7b</span> on your machine at <span className="font-mono-code">localhost:11434</span>.
+                  Runs <span className="font-mono-code">{loadAISettings().ollamaModel || 'local model'}</span> on your machine at <span className="font-mono-code">localhost:11434</span>.
                 </p>
               </div>
             </div>

@@ -182,10 +182,10 @@ export function AppShell({
 
             {/* Workspace / Project selector */}
             <div className="relative flex items-center gap-1.5">
-              <span className="hidden sm:inline" style={{ color: '#64748b' }}>
+              <span className="hidden sm:inline" style={{ color: 'var(--rs-text-muted)' }}>
                 Workspace
               </span>
-              <span className="hidden sm:inline" style={{ color: '#94a3b8' }}>
+              <span className="hidden sm:inline" style={{ color: 'var(--rs-text-muted)' }}>
                 /
               </span>
               <button
@@ -229,7 +229,7 @@ export function AppShell({
                         className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs hover:bg-slate-50 cursor-pointer"
                         style={{
                           fontWeight: p.id === repoContext.projectId ? 600 : 400,
-                          color: p.id === repoContext.projectId ? '#1e4fd6' : '#334155',
+                          color: p.id === repoContext.projectId ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
                         }}
                       >
                         <span className="truncate font-mono-code">{p.full_name}</span>

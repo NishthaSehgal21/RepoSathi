@@ -174,7 +174,7 @@ function ToggleSwitch({
       aria-label={label}
       onClick={() => onChange(!checked)}
       className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold transition-colors cursor-pointer"
-      style={{ color: checked ? '#1e4fd6' : '#64748b' }}
+      style={{ color: checked ? 'var(--rs-blue-ink)' : 'var(--rs-text-muted)' }}
     >
       <span
         className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
@@ -630,7 +630,7 @@ export function AIModelsPage({
                     className="relative -mb-px inline-flex shrink-0 items-center gap-2 border-b-2 pb-3 pt-1 text-[13.5px] transition-colors cursor-pointer"
                     style={{
                       borderBottomColor: active ? 'var(--rs-blue)' : 'transparent',
-                      color: active ? 'var(--rs-blue-ink)' : '#334155',
+                      color: active ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
                       fontWeight: active ? 600 : 500,
                     }}
                   >

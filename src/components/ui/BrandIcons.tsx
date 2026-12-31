@@ -45,9 +45,9 @@ export function HeroCircuitArt() {
       viewBox="0 0 380 230"
       fill="none"
       aria-hidden="true"
-      className="pointer-events-none select-none hidden md:block absolute top-0 right-0 w-[340px] lg:w-[400px] opacity-85"
+      className="rs-circuit-art pointer-events-none select-none hidden md:block absolute top-0 right-0 w-[340px] lg:w-[400px] opacity-85"
     >
-      <g stroke="#c6d2e6" strokeWidth="1.3">
+      <g stroke="var(--rs-border-strong)" strokeWidth="1.3">
         <path d="M40 92 H120 L150 62 H200" />
         <path d="M150 132 H195 L220 107 H260" />
         <path d="M180 185 H235 L268 152" />
@@ -55,7 +55,7 @@ export function HeroCircuitArt() {
         <path d="M292 68 V24 L318 -2" />
         <path d="M296 142 V190 L336 220" />
       </g>
-      <g fill="#f8fafd" stroke="#b9c7df" strokeWidth="1.3">
+      <g fill="var(--rs-bg-canvas)" stroke="var(--rs-border-strong)" strokeWidth="1.3">
         <rect x="198" y="48" width="12" height="12" rx="2" />
         <rect x="142" y="126" width="10" height="10" rx="2" />
         <rect x="172" y="180" width="9" height="9" rx="2" />
@@ -68,13 +68,13 @@ export function HeroCircuitArt() {
         width="68"
         height="48"
         rx="10"
-        fill="#f1f5fc"
-        stroke="#b6c6e2"
+        fill="var(--rs-bg-sidebar)"
+        stroke="var(--rs-border-strong)"
         strokeWidth="1.4"
       />
       <path
         d="M271 97l-7 7 7 7M293 97l7 7-7 7M285 94l-6 20"
-        stroke="#8da4cb"
+        stroke="var(--rs-text-muted)"
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"

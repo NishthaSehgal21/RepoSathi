@@ -787,7 +787,7 @@ export function ProjectsPage({
                     className="flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-50 cursor-pointer"
                     style={{
                       fontWeight: filter === key ? 600 : 400,
-                      color: filter === key ? 'var(--rs-blue-ink)' : '#334155',
+                      color: filter === key ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
                     }}
                   >
                     {FILTER_LABELS[key]}
@@ -859,7 +859,7 @@ export function ProjectsPage({
                       className="rs-focus-ring flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-left transition-colors cursor-pointer"
                       style={{
                         backgroundColor: active ? 'var(--rs-blue-soft)' : 'transparent',
-                        border: active ? '1px solid #c2d4fa' : '1px solid transparent',
+                        border: active ? '1px solid rgba(96, 165, 250, 0.42)' : '1px solid transparent',
                       }}
                     >
                       <span className="flex min-w-0 items-center gap-3">
@@ -983,7 +983,7 @@ export function ProjectsPage({
                         : selectedRemote && void handleSyncRemote(selectedRemote)
                     }
                     className="rs-focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg border bg-white px-3.5 text-[13px] font-semibold transition-colors hover:bg-blue-50/60 disabled:opacity-60 cursor-pointer"
-                    style={{ borderColor: '#9dbaf8', color: 'var(--rs-blue-ink)' }}
+                    style={{ borderColor: 'rgba(96, 165, 250, 0.45)', color: 'var(--rs-blue-ink)' }}
                   >
                     <RefreshCw
                       className={`h-3.5 w-3.5 ${syncingKey === activeKey ? 'animate-spin' : ''}`}
@@ -1009,7 +1009,7 @@ export function ProjectsPage({
                         className="relative -mb-px inline-flex shrink-0 items-center gap-2 border-b-2 pb-3 pt-1 text-[13.5px] transition-colors cursor-pointer"
                         style={{
                           borderBottomColor: active ? 'var(--rs-blue)' : 'transparent',
-                          color: active ? 'var(--rs-blue-ink)' : '#334155',
+                          color: active ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
                           fontWeight: active ? 600 : 500,
                         }}
                       >
@@ -1135,7 +1135,7 @@ export function ProjectsPage({
                               navigate('/');
                             }}
                             className="rs-focus-ring inline-flex h-10 items-center gap-2 rounded-lg border bg-white px-4 text-[13.5px] font-semibold transition-colors hover:bg-blue-50/60 cursor-pointer"
-                            style={{ borderColor: '#9dbaf8', color: 'var(--rs-blue-ink)' }}
+                            style={{ borderColor: 'rgba(96, 165, 250, 0.45)', color: 'var(--rs-blue-ink)' }}
                           >
                             <Sparkles className="h-4 w-4" />
                             Ask about this project
