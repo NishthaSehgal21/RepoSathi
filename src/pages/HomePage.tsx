@@ -78,6 +78,7 @@ import type { ActiveRepoContext } from '../components/shell/AppShell';
 import type { ActiveLocalProject } from '../App';
 import { useAuth } from '../context/AuthContext';
 import { MarkdownText } from '../components/ui/MarkdownText';
+import { CodeBlockText } from '../components/ui/CodeBlockText';
 
 interface HomePageProps {
   repoContext: ActiveRepoContext;
@@ -1811,8 +1812,8 @@ export function HomePage({
                                       </button>
                                     </div>
                                   </div>
-                                  <pre className="max-h-72 overflow-auto bg-[#070707] p-3.5 font-mono-code text-[12px] leading-[1.65] text-[#f5f5f5]">
-                                    {seg.code}
+                                  <pre className="max-h-72 overflow-auto bg-[#070707] p-3.5">
+                                    <CodeBlockText code={seg.code} language={seg.language} />
                                   </pre>
                                 </div>
                               );

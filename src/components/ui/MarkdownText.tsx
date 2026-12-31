@@ -12,9 +12,9 @@ function safeHref(raw: string): string | null {
 
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  // Matches: `code`, **bold**, __bold__, ~~strike~~, *italic*, [label](url)
+  // Matches: `code`, **bold**, __bold__, ~~strike~~, *italic*, [label](url), bare https:// URLs
   const pattern =
-    /(`[^`]+`|\*\*[^*\n]+?\*\*|__[^_\n]+?__|~~[^~\n]+?~~|(?<!\*)\*[^*\n]+?\*(?!\*)|\[[^\]]+\]\([^)]+\))/g;
+    /(`[^`]+`|\*\*[^*\n]+?\*\*|__[^_\n]+?__|~~[^~\n]+?~~|(?<!\*)\*[^*\n]+?\*(?!\*)|\[[^\]]+\]\([^)]+\)|https?:\/\/[^\s<>()]+)/g;
 
   let last = 0;
   let match: RegExpExecArray | null;
@@ -67,7 +67,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
               href={href}
               target="_blank"
               rel="noreferrer noopener"
-              className="font-medium text-[#111111] underline decoration-[#a1a1aa] underline-offset-2 hover:text-[#0a0a0a]"
+              className="rs-link"
             >
               {linkMatch[1]}
             </a>
@@ -77,6 +77,26 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
         }
       } else {
         nodes.push(<Fragment key={`${keyPrefix}-lt-${idx++}`}>{token}</Fragment>);
+      }
+    } else if (/^https?:\/\//i.test(token)) {
+      const cleaned = token.replace(/[.,;:!?]+$/, '');
+      const trailing = token.slice(cleaned.length);
+      const href = safeHref(cleaned);
+      if (href) {
+        nodes.push(
+          <a
+            key={`${keyPrefix}-u-${idx++}`}
+            href={href}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="rs-link break-all"
+          >
+            {cleaned}
+          </a>
+        );
+        if (trailing) nodes.push(<Fragment key={`${keyPrefix}-ut-${idx++}`}>{trailing}</Fragment>);
+      } else {
+        nodes.push(<Fragment key={`${keyPrefix}-ur-${idx++}`}>{token}</Fragment>);
       }
     }
 

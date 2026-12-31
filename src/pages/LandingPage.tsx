@@ -7,6 +7,7 @@ import {
   MosaicDivider,
   OrbitalTypeStage,
 } from '../components/landing/LandingVisuals';
+import { CodeBlockText } from '../components/ui/CodeBlockText';
 
 const LEDGER_ROWS = [
   { task: 'SHARE REPO CONTEXT', instead: 'MANUAL COPY-PASTE', result: '@REPO IN 1 CLICK' },
@@ -546,8 +547,8 @@ export function LandingPage() {
                   <div className="border-b border-white/10 px-4 py-2 font-mono-code text-[10.5px] text-[#f1eee7]/50">
                     {currentIde.path} · <span className="text-[#f1eee7]/75">{currentIde.note}</span>
                   </div>
-                  <pre className="flex-1 overflow-x-auto p-4 font-mono-code text-[12px] leading-[1.68] text-[#e2e8f0]">
-                    {currentIde.code}
+                  <pre className="flex-1 overflow-x-auto bg-[#070707] p-4">
+                    <CodeBlockText code={currentIde.code} language="ts" />
                   </pre>
                   <div className="border-t border-[#262626] bg-[#050505] px-4 py-2 font-mono-code text-[10.5px] text-[#a3a3a3]">
                     <span className="text-[#10b981]">$</span> npm run runner · ready for local git commit &amp; push
