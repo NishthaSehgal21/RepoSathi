@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   authApi,
+  getGithubProviderToken,
   type BackendProject,
   type BackendProjectSnapshot,
   type RepoIntelligenceResponse,
@@ -223,6 +224,17 @@ export function ProjectsPage({
 
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const canEditGithub = Boolean(getGithubProviderToken());
+
+  const handleEnableGithubEdit = async () => {
+    try {
+      window.sessionStorage.setItem('reposathi_after_oauth', `/projects${selectedRemote ? `?explore=${selectedRemote.id}` : ''}`);
+      const res = await authApi.githubStart();
+      if (res.authorize_url) window.location.href = res.authorize_url;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to start GitHub OAuth.');
+    }
+  };
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -905,7 +917,7 @@ export function ProjectsPage({
                     </span>
                     <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11.5px] font-medium text-slate-600">
                       <Eye className="h-3 w-3" />
-                      {isLocalSelected ? 'Editable' : 'Read-only'}
+                      {isLocalSelected || canEditGithub ? 'Editable' : 'Read-only'}
                     </span>
                   </div>
 
@@ -1162,14 +1174,26 @@ export function ProjectsPage({
                   {activeTab === 'files' && (
                     <ProjectFilesIde
                       projectName={activeName}
+                      projectFullName={isLocalSelected ? activeName : selectedRemote?.full_name ?? activeName}
                       projectId={isLocalSelected ? null : selectedRemote?.id ?? null}
                       branch={isLocalSelected ? 'local' : selectedRemote?.default_branch ?? ''}
                       commitSha={isLocalSelected ? null : activeSnapshot?.latest_commit_sha ?? null}
                       isLocal={isLocalSelected}
+                      canEditGithub={canEditGithub}
                       localProject={localProject}
                       nodes={activeNodes}
                       loadingTree={intelLoading}
                       ollamaOnline={ollamaOnline}
+                      onEnableGithubEdit={() => void handleEnableGithubEdit()}
+                      onCommitted={(sha) => {
+                        if (selectedRemote && sha) {
+                          setSnapshots((prev) => {
+                            const curr = prev[selectedRemote.id];
+                            if (!curr) return prev;
+                            return { ...prev, [selectedRemote.id]: { ...curr, latest_commit_sha: sha } };
+                          });
+                        }
+                      }}
                       onRefresh={() =>
                         isLocalSelected
                           ? void handleRefreshLocal()

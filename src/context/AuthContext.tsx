@@ -8,6 +8,8 @@ import {
 } from 'react';
 import {
   authApi,
+  clearGithubProviderToken,
+  setGithubProviderToken,
   type BackendSettings,
   type BackendUser,
 } from '../services/authApi';
@@ -59,9 +61,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!session) {
+        clearGithubProviderToken();
         setUser(null);
         setSettings(null);
         return;
+      }
+      if (session.provider_token) {
+        setGithubProviderToken(session.provider_token);
       }
       void refreshSession();
     });

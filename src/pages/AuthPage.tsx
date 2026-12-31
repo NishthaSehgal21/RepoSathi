@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Code2, Loader2 } from 'lucide-react';
-import { authApi } from '../services/authApi';
+import { authApi, setGithubProviderToken } from '../services/authApi';
 import { useAuth } from '../context/AuthContext';
 import { PasswordInput } from '../components/ui/PasswordInput';
 import { GitHubMark } from '../components/ui/BrandIcons';
@@ -159,9 +159,14 @@ export function AuthCallbackPage() {
         const { supabase } = await import('../services/supabaseClient');
         const existing = await supabase.auth.getSession();
         if (existing.data.session) {
+          if (existing.data.session.provider_token) {
+            setGithubProviderToken(existing.data.session.provider_token);
+          }
           await authApi.syncGithubConnection();
           await refreshSession();
-          navigate('/integrations');
+          const next = window.sessionStorage.getItem('reposathi_after_oauth') || '/integrations';
+          window.sessionStorage.removeItem('reposathi_after_oauth');
+          navigate(next);
           return;
         }
         const code = searchParams.get('code');
@@ -171,7 +176,9 @@ export function AuthCallbackPage() {
         }
         const res = await authApi.githubCallback(code, 'supabase_pkce');
         await setSessionFromToken(res.access_token);
-        navigate('/integrations');
+        const next = window.sessionStorage.getItem('reposathi_after_oauth') || '/integrations';
+        window.sessionStorage.removeItem('reposathi_after_oauth');
+        navigate(next);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'OAuth callback failed.');
       }

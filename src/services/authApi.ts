@@ -133,6 +133,32 @@ export interface BackendProjectSnapshot {
   };
 }
 
+const GH_TOKEN_SESSION_KEY = 'reposathi_gh_provider_token';
+
+export function getGithubProviderToken(): string | null {
+  try {
+    return window.sessionStorage.getItem(GH_TOKEN_SESSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setGithubProviderToken(token: string | null | undefined): void {
+  try {
+    if (token) window.sessionStorage.setItem(GH_TOKEN_SESSION_KEY, token);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearGithubProviderToken(): void {
+  try {
+    window.sessionStorage.removeItem(GH_TOKEN_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function assertConfigured(): void {
   if (!isSupabaseConfigured) {
     throw new ApiError(
@@ -289,6 +315,7 @@ export const authApi = {
   },
 
   logout: async () => {
+    clearGithubProviderToken();
     if (isSupabaseConfigured) {
       await supabase.auth.signOut();
     }
@@ -393,7 +420,7 @@ export const authApi = {
       provider: 'github',
       options: {
         redirectTo: `${window.location.origin}/auth/callback`,
-        scopes: 'read:user user:email',
+        scopes: 'read:user user:email repo',
         skipBrowserRedirect: true,
       },
     });
@@ -441,6 +468,7 @@ export const authApi = {
     if (error || !data.session) {
       throw new ApiError(400, error?.message ?? 'GitHub OAuth callback failed.');
     }
+    setGithubProviderToken(data.session.provider_token);
     await authApi.syncGithubConnection();
     const username =
       (data.user?.user_metadata?.user_name as string | undefined) ??
@@ -579,6 +607,37 @@ export const authApi = {
     }>('github-intelligence', {
       project_id: projectId,
       path: cleanPath,
+    });
+  },
+
+  commitProjectFile: async (payload: {
+    projectId: string;
+    path: string;
+    content: string;
+    message: string;
+    branch?: string;
+  }) => {
+    const githubToken = getGithubProviderToken();
+    if (!githubToken) {
+      throw new ApiError(
+        401,
+        'GitHub write session not active in this tab. Click "Enable editing" to grant repo access.'
+      );
+    }
+    return invokeFunction<{
+      committed: boolean;
+      sha: string | null;
+      full_sha: string | null;
+      url: string | null;
+      branch: string;
+      path: string;
+    }>('github-commit', {
+      project_id: payload.projectId,
+      path: payload.path,
+      content: payload.content,
+      message: payload.message,
+      branch: payload.branch,
+      github_token: githubToken,
     });
   },
 
