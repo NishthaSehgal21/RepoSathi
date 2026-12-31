@@ -3,18 +3,22 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppShell, type ActiveRepoContext } from './components/shell/AppShell';
 import { HomePage } from './pages/HomePage';
-import {
-  DEMO_PROJECTS,
-  SANDBOX_RECENT_FILES,
-} from './data/demoWorkspaceData';
 import { authApi, type BackendProject } from './services/authApi';
-import { buildDemoWorkflowPlan } from './services/demoPlanGenerator';
+import { listOllamaModels, loadAISettings } from './services/aiProviders';
+import type { LocalFileEntry } from './services/localFolderBridge';
 import {
-  appendLocalAudit,
   loadLocalWorkflow,
+  purgeLegacySiteData,
   saveLocalWorkflow,
 } from './services/localWorkspaceStore';
 import type { AIModeId, WorkflowPlan } from './types/domain';
+
+export interface ActiveLocalProject {
+  name: string;
+  handle: FileSystemDirectoryHandle;
+  entries: LocalFileEntry[];
+  lastRefreshedAt: number;
+}
 
 const ProjectsPage = lazy(() =>
   import('./pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage }))
@@ -41,11 +45,17 @@ const AuthCallbackPage = lazy(() =>
 function AppRoutes() {
   const { user, backendOnline } = useAuth();
   const [projects, setProjects] = useState<BackendProject[]>([]);
+  const [localProject, setLocalProject] = useState<ActiveLocalProject | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [activeCommitRef, setActiveCommitRef] = useState<string>('');
+  const [pendingPrompt, setPendingPrompt] = useState<string>('');
   const [branchOverride, setBranchOverride] = useState<string | null>(null);
   const [aiMode, setAiMode] = useState<AIModeId>('local_ollama');
   const [ollamaOnline, setOllamaOnline] = useState<boolean | null>(null);
-  const [workflow, setWorkflow] = useState<WorkflowPlan>(() => loadLocalWorkflow());
+  const [workflow, setWorkflow] = useState<WorkflowPlan | null>(() => {
+    purgeLegacySiteData();
+    return loadLocalWorkflow();
+  });
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -55,9 +65,26 @@ function AppRoutes() {
     toastTimer.current = window.setTimeout(() => setToast(null), 3000);
   }, []);
 
+  // Probe local Ollama once on startup so sidebar reflects real live status.
+  useEffect(() => {
+    let alive = true;
+    const settings = loadAISettings();
+    listOllamaModels(settings.ollamaBaseUrl)
+      .then(() => {
+        if (alive) setOllamaOnline(true);
+      })
+      .catch(() => {
+        if (alive) setOllamaOnline(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const refreshProjects = useCallback(async () => {
     if (!user || !backendOnline) {
       setProjects([]);
+      setSelectedProjectId(null);
       return;
     }
     try {
@@ -88,69 +115,60 @@ function AppRoutes() {
     [projects, selectedProjectId]
   );
 
+  useEffect(() => {
+    if (!activeLiveProject || !user || !backendOnline) {
+      setActiveCommitRef('');
+      return;
+    }
+    let alive = true;
+    authApi
+      .getProjectSnapshot(activeLiveProject.id)
+      .then((snap) => {
+        if (alive) setActiveCommitRef(snap?.latest_commit_sha ?? '');
+      })
+      .catch(() => {
+        if (alive) setActiveCommitRef('');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeLiveProject?.id, user, backendOnline]);
+
   const repoContext: ActiveRepoContext = activeLiveProject
     ? {
         projectId: activeLiveProject.id,
         displayName: activeLiveProject.name,
         fullName: activeLiveProject.full_name,
         branch: branchOverride ?? activeLiveProject.default_branch,
-        commitRef: 'HEAD',
-        branches: Array.from(new Set([activeLiveProject.default_branch, 'develop'])),
-        recentFiles: SANDBOX_RECENT_FILES,
+        commitRef: activeCommitRef,
+        branches: [activeLiveProject.default_branch],
+        recentFiles: [],
         isLive: true,
       }
-    : {
-        projectId: null,
-        displayName: DEMO_PROJECTS[0].name,
-        fullName: DEMO_PROJECTS[0].repository,
-        branch: branchOverride ?? DEMO_PROJECTS[0].defaultBranch,
-        commitRef: DEMO_PROJECTS[0].lastCommitRef,
-        branches: ['main', 'develop'],
-        recentFiles: SANDBOX_RECENT_FILES,
-        isLive: false,
-      };
-
-  const handleRunPrompt = (promptText: string, attachedFiles: string[]) => {
-    const plan = buildDemoWorkflowPlan({
-      prompt: promptText,
-      project: {
-        ...DEMO_PROJECTS[0],
-        name: repoContext.displayName,
-        repository: repoContext.fullName,
-        defaultBranch: repoContext.branch,
-        lastCommitRef: repoContext.commitRef,
-      },
-      aiMode,
-      selectedApps: ['github', 'issue_tracker'],
-    });
-    if (attachedFiles.length > 0) {
-      plan.title = `${promptText.slice(0, 36)}${promptText.length > 36 ? '…' : ''}`;
-    } else {
-      plan.title = promptText.slice(0, 42) + (promptText.length > 42 ? '…' : '');
-    }
-    setWorkflow(plan);
-    appendLocalAudit({
-      eventType: 'plan',
-      application: 'Workspace',
-      title: `Created workflow: ${plan.title}`,
-      detail: `${plan.steps.length} editable steps generated.`,
-      status: 'pending',
-      workflowId: plan.id,
-    });
-    if (user && backendOnline) {
-      void authApi
-        .createWorkflow({
-          title: plan.title,
-          prompt: plan.prompt,
-          project_id: repoContext.projectId,
-          ai_mode: aiMode,
-          status: 'needs_review',
-          steps: plan.steps,
-        })
-        .catch(() => {});
-    }
-    showToast('Workflow created.');
-  };
+    : localProject
+      ? {
+          projectId: null,
+          displayName: localProject.name,
+          fullName: localProject.name,
+          branch: '',
+          commitRef: '',
+          branches: [],
+          recentFiles: localProject.entries
+            .filter((e) => e.kind === 'file')
+            .slice(0, 8)
+            .map((e) => e.path),
+          isLive: false,
+        }
+      : {
+          projectId: null,
+          displayName: 'No project',
+          fullName: '',
+          branch: '',
+          commitRef: '',
+          branches: [],
+          recentFiles: [],
+          isLive: false,
+        };
 
   return (
     <>
@@ -185,9 +203,12 @@ function AppRoutes() {
               element={
                 <HomePage
                   repoContext={repoContext}
-                  aiMode={aiMode}
-                  onChangeAIMode={setAiMode}
-                  onRunPrompt={handleRunPrompt}
+                  projects={projects}
+                  localProject={localProject}
+                  onLocalProjectChange={setLocalProject}
+                  initialPrompt={pendingPrompt}
+                  onClearInitialPrompt={() => setPendingPrompt('')}
+                  onToast={showToast}
                 />
               }
             />
@@ -195,8 +216,15 @@ function AppRoutes() {
               path="/projects"
               element={
                 <ProjectsPage
+                  localProject={localProject}
+                  onLocalProjectChange={setLocalProject}
                   onProjectsChanged={() => void refreshProjects()}
                   onSelectProject={setSelectedProjectId}
+                  onAskProject={(projectId, promptText) => {
+                    if (projectId) setSelectedProjectId(projectId);
+                    if (promptText) setPendingPrompt(promptText);
+                  }}
+                  ollamaOnline={ollamaOnline}
                   onToast={showToast}
                 />
               }
@@ -206,6 +234,7 @@ function AppRoutes() {
               element={
                 <WorkflowsPage
                   workflow={workflow}
+                  repoContext={repoContext}
                   onUpdateWorkflow={setWorkflow}
                   onToast={showToast}
                 />
@@ -229,7 +258,10 @@ function AppRoutes() {
       </Suspense>
 
       {toast && (
-        <div role="status" className="pointer-events-none fixed right-5 bottom-5 z-50 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-900 shadow-lg">
+        <div
+          role="status"
+          className="pointer-events-none fixed right-5 bottom-5 z-50 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-900 shadow-lg"
+        >
           {toast}
         </div>
       )}

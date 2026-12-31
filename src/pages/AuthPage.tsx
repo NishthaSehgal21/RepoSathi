@@ -124,7 +124,7 @@ export function SignupPage() {
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <div>
           <label htmlFor="su-name" className="mb-1 block text-xs font-medium text-slate-700">Full name</label>
-          <input id="su-name" type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Alex Rivera" className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-[#2557e5] focus:outline-none" />
+          <input id="su-name" type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your name" className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-[#2557e5] focus:outline-none" />
         </div>
         <div>
           <label htmlFor="su-email" className="mb-1 block text-xs font-medium text-slate-700">Email</label>

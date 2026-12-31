@@ -1,433 +1,1601 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   Check,
   ChevronDown,
-  Clock,
   Code2,
+  Copy,
+  ExternalLink,
   FileCode2,
-  FileText,
-  GitBranch,
-  GitCommitHorizontal,
+  FilePlus2,
+  FolderOpen,
+  Globe,
+  Loader2,
+  MessageSquare,
+  PanelLeft,
+  PanelRight,
   Paperclip,
+  Pencil,
+  Play,
   Plus,
-  Workflow,
+  RefreshCw,
+  Save,
+  Search,
+  Settings2,
+  Square,
+  Terminal,
+  Trash2,
+  X,
 } from 'lucide-react';
-import { AI_MODES, COMPLETED_SAMPLE_WORKFLOW, TASK_RECIPES } from '../data/demoWorkspaceData';
-import type { AIModeId, WorkflowPlan } from '../types/domain';
 import {
-  DeepSeekMark,
-  GitHubMark,
-  HeroCircuitArt,
-  LinearMark,
-  OllamaMark,
-} from '../components/ui/BrandIcons';
+  BUILDER_PROVIDERS,
+  getActiveModelLabel,
+  loadAISettings,
+  parseCodeBlocks,
+  sendBuilderChat,
+  type AttachedFileContext,
+  type BuilderProviderId,
+  type LocalAISettings,
+} from '../services/aiProviders';
+import {
+  createConversationObject,
+  deleteRemoteConversation,
+  fetchRemoteConversations,
+  insertRemoteMessage,
+  loadLocalConversations,
+  makeMessageObject,
+  saveLocalConversations,
+  upsertRemoteConversation,
+  type BuildConversation,
+} from '../services/buildChatStore';
+import {
+  isLocalFolderSupported,
+  pickLocalDirectory,
+  readLocalFileText,
+  scanLocalDirectory,
+  writeLocalFileByPath,
+  writeLocalFileText,
+  type LocalFileEntry,
+} from '../services/localFolderBridge';
+import type { BackendProject } from '../services/authApi';
 import type { ActiveRepoContext } from '../components/shell/AppShell';
-import { loadLocalWorkflow } from '../services/localWorkspaceStore';
-import { authApi } from '../services/authApi';
+import type { ActiveLocalProject } from '../App';
 import { useAuth } from '../context/AuthContext';
 
 interface HomePageProps {
   repoContext: ActiveRepoContext;
-  aiMode: AIModeId;
-  onChangeAIMode: (mode: AIModeId) => void;
-  onRunPrompt: (prompt: string, attachedFiles: string[]) => void;
+  projects: BackendProject[];
+  localProject: ActiveLocalProject | null;
+  onLocalProjectChange: (next: ActiveLocalProject | null) => void;
+  initialPrompt?: string;
+  onClearInitialPrompt?: () => void;
+  onToast: (msg: string) => void;
 }
 
-interface RecentWorkflowItem {
-  id: string;
-  title: string;
-  status: 'completed' | 'needs_review';
+type WorkbenchTab = 'files' | 'run' | 'preview';
+
+function formatShortTime(iso: string): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
+  if (diffSec < 60) return 'now';
+  const m = Math.floor(diffSec / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d`;
+}
+
+function splitMessageSegments(content: string): Array<
+  | { type: 'text'; text: string }
+  | { type: 'code'; language: string; filePath: string | null; code: string }
+> {
+  const segments: Array<
+    | { type: 'text'; text: string }
+    | { type: 'code'; language: string; filePath: string | null; code: string }
+  > = [];
+  const regex = /```([^\n`]*)\n([\s\S]*?)```/g;
+  let lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(content)) !== null) {
+    if (m.index > lastIndex) {
+      segments.push({ type: 'text', text: content.slice(lastIndex, m.index) });
+    }
+    const parsed = parseCodeBlocks(m[0])[0];
+    segments.push({
+      type: 'code',
+      language: parsed?.language || '',
+      filePath: parsed?.filePath || null,
+      code: m[2],
+    });
+    lastIndex = m.index + m[0].length;
+  }
+  if (lastIndex < content.length) {
+    segments.push({ type: 'text', text: content.slice(lastIndex) });
+  }
+  return segments;
 }
 
 export function HomePage({
   repoContext,
-  aiMode,
-  onChangeAIMode,
-  onRunPrompt,
+  projects,
+  localProject,
+  onLocalProjectChange,
+  initialPrompt,
+  onClearInitialPrompt,
+  onToast,
 }: HomePageProps) {
-  const navigate = useNavigate();
   const { user, backendOnline } = useAuth();
-  const [prompt, setPrompt] = useState('');
-  const [attachedFiles, setAttachedFiles] = useState<string[]>([]);
-  const [attachOpen, setAttachOpen] = useState(false);
-  const [modelOpen, setModelOpen] = useState(false);
-  const [remoteWorkflows, setRemoteWorkflows] = useState<RecentWorkflowItem[]>([]);
-  const controlsRef = useRef<HTMLDivElement>(null);
 
+  // Slide panels
+  const [chatsOpen, setChatsOpen] = useState(true);
+  const [workbenchOpen, setWorkbenchOpen] = useState(true);
+  const [workbenchTab, setWorkbenchTab] = useState<WorkbenchTab>('files');
+
+  // AI settings
+  const [aiSettings, setAiSettings] = useState<LocalAISettings>(() => loadAISettings());
+  useEffect(() => {
+    const sync = () => setAiSettings(loadAISettings());
+    window.addEventListener('focus', sync);
+    return () => window.removeEventListener('focus', sync);
+  }, []);
+
+  // Multi-project conversation history
+  const [conversations, setConversations] = useState<BuildConversation[]>(() =>
+    loadLocalConversations()
+  );
+  const [activeChatId, setActiveChatId] = useState<string | null>(() => {
+    const list = loadLocalConversations();
+    return list[0]?.id ?? null;
+  });
+  const [chatSearch, setChatSearch] = useState('');
+  const [chatProjectFilter, setChatProjectFilter] = useState<string>('all');
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+
+  // Per-chat drafts & UI states
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [pendingProvider, setPendingProvider] = useState<BuilderProviderId>('local_ollama');
+  const [pendingProjectLabel, setPendingProjectLabel] = useState<string>(
+    repoContext.isLive ? repoContext.fullName : 'Local workspace'
+  );
+  const [pendingProjectId, setPendingProjectId] = useState<string | null>(
+    repoContext.projectId
+  );
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [providerMenuOpen, setProviderMenuOpen] = useState(false);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [attachedPaths, setAttachedPaths] = useState<string[]>([]);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const composerControlsRef = useRef<HTMLDivElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Local Folder Editor (real File System Access API, lifted to App so Projects sees it)
+  const dirHandle = localProject?.handle ?? null;
+  const dirName = localProject?.name ?? null;
+  const dirEntries = localProject?.entries ?? [];
+  const [fileFilter, setFileFilter] = useState('');
+  const [openFilePath, setOpenFilePath] = useState<string | null>(null);
+  const [openFileHandle, setOpenFileHandle] = useState<FileSystemFileHandle | null>(null);
+  const [editorText, setEditorText] = useState('');
+  const [savedEditorText, setSavedEditorText] = useState('');
+  const [newFileName, setNewFileName] = useState('');
+  const [newFileOpen, setNewFileOpen] = useState(false);
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [savingFile, setSavingFile] = useState(false);
+
+  // Local Runner bridge (scripts/local-runner.mjs on 127.0.0.1:4177)
+  const [runnerUrl, setRunnerUrl] = useState('http://127.0.0.1:4177');
+  const [runnerToken, setRunnerToken] = useState('');
+  const [runnerConnected, setRunnerConnected] = useState(false);
+  const [runnerCwd, setRunnerCwd] = useState('');
+  const [runnerCmd, setRunnerCmd] = useState('npm run dev');
+  const [runnerRunning, setRunnerRunning] = useState(false);
+  const [runnerOutput, setRunnerOutput] = useState('');
+  const [runnerError, setRunnerError] = useState<string | null>(null);
+
+  // Local Preview iframe
+  const [previewUrlInput, setPreviewUrlInput] = useState('http://localhost:3000');
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [previewNonce, setPreviewNonce] = useState(0);
+
+  // Save conversations locally on change
+  useEffect(() => {
+    saveLocalConversations(conversations);
+  }, [conversations]);
+
+  // Load remote Supabase conversations when signed in
+  useEffect(() => {
+    if (!user || !backendOnline) return;
+    let alive = true;
+    fetchRemoteConversations()
+      .then((remote) => {
+        if (!alive || remote.length === 0) return;
+        setConversations((prev) => {
+          const map = new Map<string, BuildConversation>();
+          for (const c of prev) map.set(c.id, c);
+          for (const r of remote) map.set(r.id, r);
+          return Array.from(map.values()).sort(
+            (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+          );
+        });
+        setActiveChatId((prev) => prev ?? remote[0]?.id ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [user, backendOnline]);
+
+  // Close composer popovers on outside click
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
-      if (controlsRef.current && !controlsRef.current.contains(e.target as Node)) {
-        setAttachOpen(false);
-        setModelOpen(false);
+      if (composerControlsRef.current && !composerControlsRef.current.contains(e.target as Node)) {
+        setProviderMenuOpen(false);
+        setAttachMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, []);
 
+  const activeChat = useMemo(
+    () => conversations.find((c) => c.id === activeChatId) ?? null,
+    [conversations, activeChatId]
+  );
+
+  // Keep draft synced when coming from Projects ("Ask about this project" / next steps)
   useEffect(() => {
-    if (!user || !backendOnline) {
-      setRemoteWorkflows([]);
-      return;
+    if (!initialPrompt) return;
+    const key = activeChat?.id ?? '__new__';
+    setDrafts((prev) => ({ ...prev, [key]: initialPrompt }));
+    if (repoContext.isLive) {
+      setPendingProjectId(repoContext.projectId);
+      setPendingProjectLabel(repoContext.fullName);
     }
-    let active = true;
-    authApi
-      .listWorkflows()
-      .then((res) => {
-        if (!active) return;
-        setRemoteWorkflows(
-          res.workflows.slice(0, 2).map((wf) => ({
-            id: wf.id,
-            title: wf.title,
-            status: wf.status === 'verified' ? 'completed' : 'needs_review',
-          }))
-        );
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
+    onClearInitialPrompt?.();
+  }, [initialPrompt, activeChat?.id, repoContext.isLive, repoContext.projectId, repoContext.fullName, onClearInitialPrompt]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [activeChat?.messages.length, sending]);
+
+  // Poll local runner when connected
+  useEffect(() => {
+    if (!runnerConnected || !runnerToken.trim()) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const res = await fetch(`${runnerUrl.replace(/\/+$/, '')}/api/status`, {
+          headers: { 'X-RepoSathi-Token': runnerToken.trim() },
+        });
+        if (!res.ok) {
+          if (res.status === 401) {
+            setRunnerConnected(false);
+            setRunnerError('Pairing token rejected. Copy the token printed by npm run runner.');
+          }
+          return;
+        }
+        const data = (await res.json()) as {
+          running: boolean;
+          output: string;
+        };
+        if (cancelled) return;
+        setRunnerRunning(Boolean(data.running));
+        setRunnerOutput(data.output || '');
+      } catch {
+        if (!cancelled) {
+          setRunnerConnected(false);
+        }
+      }
     };
-  }, [user, backendOnline]);
+    void poll();
+    const timer = window.setInterval(poll, 700);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [runnerConnected, runnerToken, runnerUrl]);
 
-  const localWf: WorkflowPlan = loadLocalWorkflow();
-  const fallbackWorkflows: RecentWorkflowItem[] = [
-    {
-      id: COMPLETED_SAMPLE_WORKFLOW.id,
-      title: COMPLETED_SAMPLE_WORKFLOW.title,
-      status: 'completed',
-    },
-    {
-      id: localWf.id,
-      title: localWf.title,
-      status: localWf.steps.every((s) => s.status === 'verified')
-        ? 'completed'
-        : 'needs_review',
-    },
-  ];
-  const recentWorkflows = remoteWorkflows.length > 0 ? remoteWorkflows : fallbackWorkflows;
+  const currentProvider: BuilderProviderId = activeChat?.providerId ?? pendingProvider;
+  const currentModelLabel = getActiveModelLabel(currentProvider, aiSettings);
+  const currentDraftKey = activeChat?.id ?? '__new__';
+  const currentDraft = drafts[currentDraftKey] ?? '';
+  const currentProjectLabel = activeChat?.projectLabel ?? (dirName || pendingProjectLabel);
+  const isDirty = openFilePath !== null && editorText !== savedEditorText;
 
-  const activeModel = AI_MODES.find((m) => m.id === aiMode) ?? AI_MODES[0];
+  const projectFilterOptions = useMemo(() => {
+    const labels = new Set<string>();
+    if (dirName) labels.add(dirName);
+    for (const p of projects) labels.add(p.full_name);
+    for (const c of conversations) labels.add(c.projectLabel);
+    return Array.from(labels).sort();
+  }, [dirName, projects, conversations]);
 
-  const handleSubmit = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const trimmed = prompt.trim();
-    if (!trimmed) return;
-    onRunPrompt(trimmed, attachedFiles);
-    navigate('/workflows');
+  const filteredConversations = useMemo(() => {
+    const q = chatSearch.trim().toLowerCase();
+    return conversations.filter((c) => {
+      if (chatProjectFilter !== 'all' && c.projectLabel !== chatProjectFilter) return false;
+      if (!q) return true;
+      return (
+        c.title.toLowerCase().includes(q) ||
+        c.projectLabel.toLowerCase().includes(q) ||
+        c.modelName.toLowerCase().includes(q)
+      );
+    });
+  }, [conversations, chatSearch, chatProjectFilter]);
+
+  const filteredLocalFiles = useMemo(() => {
+    const q = fileFilter.trim().toLowerCase();
+    return dirEntries.filter(
+      (e) => e.kind === 'file' && (!q || e.path.toLowerCase().includes(q))
+    );
+  }, [dirEntries, fileFilter]);
+
+  const handleNewChat = (projectOverride?: { id: string | null; label: string }) => {
+    const projLabel =
+      projectOverride?.label ??
+      dirName ??
+      (repoContext.isLive ? repoContext.fullName : 'Local workspace');
+    const projId = projectOverride?.id ?? (dirName ? null : repoContext.projectId);
+    const conv = createConversationObject({
+      projectId: projId,
+      projectLabel: projLabel,
+      providerId: currentProvider,
+      modelName: getActiveModelLabel(currentProvider, aiSettings),
+    });
+    setConversations((prev) => [conv, ...prev]);
+    setActiveChatId(conv.id);
+    setSendError(null);
+    if (user && backendOnline) {
+      void upsertRemoteConversation(conv).catch(() => {});
+    }
   };
 
-  const toggleFile = (file: string) => {
-    setAttachedFiles((prev) =>
-      prev.includes(file) ? prev.filter((f) => f !== file) : [...prev, file]
+  const handleChangeProvider = (nextProvider: BuilderProviderId) => {
+    const nextModel = getActiveModelLabel(nextProvider, aiSettings);
+    setProviderMenuOpen(false);
+    if (!activeChat) {
+      setPendingProvider(nextProvider);
+      return;
+    }
+    const updated: BuildConversation = {
+      ...activeChat,
+      providerId: nextProvider,
+      modelName: nextModel,
+      updatedAt: new Date().toISOString(),
+    };
+    setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    if (user && backendOnline) {
+      void upsertRemoteConversation(updated).catch(() => {});
+    }
+  };
+
+  const handleChangeChatProject = (label: string, id: string | null) => {
+    if (!activeChat) {
+      setPendingProjectLabel(label);
+      setPendingProjectId(id);
+      return;
+    }
+    const updated: BuildConversation = {
+      ...activeChat,
+      projectId: id,
+      projectLabel: label,
+      updatedAt: new Date().toISOString(),
+    };
+    setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    if (user && backendOnline) {
+      void upsertRemoteConversation(updated).catch(() => {});
+    }
+  };
+
+  const handleDeleteChat = (id: string) => {
+    setConversations((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      if (activeChatId === id) {
+        setActiveChatId(next[0]?.id ?? null);
+      }
+      return next;
+    });
+    if (user && backendOnline) {
+      void deleteRemoteConversation(id).catch(() => {});
+    }
+    onToast('Deleted conversation.');
+  };
+
+  const commitRename = (id: string) => {
+    const trimmed = renameDraft.trim();
+    setRenamingId(null);
+    if (!trimmed) return;
+    setConversations((prev) =>
+      prev.map((c) => {
+        if (c.id !== id) return c;
+        const updated = { ...c, title: trimmed, updatedAt: new Date().toISOString() };
+        if (user && backendOnline) void upsertRemoteConversation(updated).catch(() => {});
+        return updated;
+      })
     );
   };
 
+  const gatherAttachedFiles = async (): Promise<AttachedFileContext[]> => {
+    const out: AttachedFileContext[] = [];
+    for (const p of attachedPaths) {
+      if (p === openFilePath && openFileHandle) {
+        out.push({ path: p, content: editorText });
+        continue;
+      }
+      const entry = dirEntries.find((e) => e.kind === 'file' && e.path === p);
+      if (entry && entry.kind === 'file') {
+        try {
+          const text = await readLocalFileText(entry.handle as FileSystemFileHandle);
+          out.push({ path: p, content: text });
+        } catch {
+          // Skip unreadable file
+        }
+      }
+    }
+    return out;
+  };
+
+  const handleSend = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const text = currentDraft.trim();
+    if (!text || sending) return;
+    setSendError(null);
+
+    let targetChat = activeChat;
+    if (!targetChat) {
+      targetChat = createConversationObject({
+        projectId: dirName ? null : pendingProjectId,
+        projectLabel: dirName || pendingProjectLabel || 'Local workspace',
+        providerId: currentProvider,
+        modelName: getActiveModelLabel(currentProvider, aiSettings),
+        title: text.slice(0, 42) + (text.length > 42 ? '…' : ''),
+      });
+    } else if (targetChat.messages.length === 0 && targetChat.title === 'New build chat') {
+      targetChat = {
+        ...targetChat,
+        title: text.slice(0, 42) + (text.length > 42 ? '…' : ''),
+      };
+    }
+
+    const userMsg = makeMessageObject({
+      role: 'user',
+      content: text,
+      attachedFiles: attachedPaths,
+    });
+
+    const convWithUser: BuildConversation = {
+      ...targetChat,
+      providerId: currentProvider,
+      modelName: getActiveModelLabel(currentProvider, aiSettings),
+      updatedAt: userMsg.createdAt,
+      messages: [...targetChat.messages, userMsg],
+    };
+
+    setConversations((prev) => {
+      const exists = prev.some((c) => c.id === convWithUser.id);
+      const next = exists
+        ? prev.map((c) => (c.id === convWithUser.id ? convWithUser : c))
+        : [convWithUser, ...prev];
+      return next.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    });
+    setActiveChatId(convWithUser.id);
+    setDrafts((prev) => ({ ...prev, [currentDraftKey]: '', [convWithUser.id]: '' }));
+
+    if (user && backendOnline) {
+      void upsertRemoteConversation(convWithUser)
+        .then(() => insertRemoteMessage(convWithUser.id, userMsg))
+        .catch(() => {});
+    }
+
+    setSending(true);
+    try {
+      const fileContexts = await gatherAttachedFiles();
+      const reply = await sendBuilderChat({
+        providerId: currentProvider,
+        settings: aiSettings,
+        projectLabel: convWithUser.projectLabel,
+        messages: convWithUser.messages.map((m) => ({ role: m.role, content: m.content })),
+        attachedFiles: fileContexts,
+      });
+      const assistantMsg = makeMessageObject({
+        role: 'assistant',
+        content: reply.content,
+        providerId: currentProvider,
+        modelName: reply.modelName,
+      });
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== convWithUser.id) return c;
+          const updated: BuildConversation = {
+            ...c,
+            modelName: reply.modelName,
+            updatedAt: assistantMsg.createdAt,
+            messages: [...c.messages, assistantMsg],
+          };
+          if (user && backendOnline) {
+            void upsertRemoteConversation(updated)
+              .then(() => insertRemoteMessage(updated.id, assistantMsg))
+              .catch(() => {});
+          }
+          return updated;
+        })
+      );
+      setAttachedPaths([]);
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : 'AI request failed.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // Local folder actions
+  const handleOpenFolder = async () => {
+    setEditorError(null);
+    try {
+      const { name, handle } = await pickLocalDirectory();
+      const entries = await scanLocalDirectory(handle);
+      onLocalProjectChange({
+        name,
+        handle,
+        entries,
+        lastRefreshedAt: Math.floor(Date.now() / 1000),
+      });
+      setOpenFilePath(null);
+      setOpenFileHandle(null);
+      setEditorText('');
+      setSavedEditorText('');
+      setWorkbenchOpen(true);
+      setWorkbenchTab('files');
+      onToast(`Opened local folder: ${name}`);
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      setEditorError(err instanceof Error ? err.message : 'Failed to open folder.');
+    }
+  };
+
+  const handleRefreshFolder = async () => {
+    if (!dirHandle || !dirName) return;
+    try {
+      const entries = await scanLocalDirectory(dirHandle);
+      onLocalProjectChange({
+        name: dirName,
+        handle: dirHandle,
+        entries,
+        lastRefreshedAt: Math.floor(Date.now() / 1000),
+      });
+    } catch (err) {
+      setEditorError(err instanceof Error ? err.message : 'Refresh failed.');
+    }
+  };
+
+  const handleSelectFile = async (entry: LocalFileEntry) => {
+    if (entry.kind !== 'file') return;
+    setEditorError(null);
+    try {
+      const content = await readLocalFileText(entry.handle as FileSystemFileHandle);
+      setOpenFilePath(entry.path);
+      setOpenFileHandle(entry.handle as FileSystemFileHandle);
+      setEditorText(content);
+      setSavedEditorText(content);
+    } catch (err) {
+      setEditorError(err instanceof Error ? err.message : 'Unable to read file.');
+    }
+  };
+
+  const handleSaveFile = useCallback(async () => {
+    if (!openFileHandle || !openFilePath) return;
+    setSavingFile(true);
+    setEditorError(null);
+    try {
+      await writeLocalFileText(openFileHandle, editorText);
+      setSavedEditorText(editorText);
+      onToast(`Saved ${openFilePath}`);
+    } catch (err) {
+      setEditorError(err instanceof Error ? err.message : 'Failed to save file.');
+    } finally {
+      setSavingFile(false);
+    }
+  }, [openFileHandle, openFilePath, editorText, onToast]);
+
+  const handleCreateFile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dirHandle || !newFileName.trim()) return;
+    setEditorError(null);
+    try {
+      const rel = newFileName.trim().replace(/^\/+/, '');
+      const fh = await writeLocalFileByPath(dirHandle, rel, '');
+      const refreshed = await scanLocalDirectory(dirHandle);
+      if (dirName) {
+        onLocalProjectChange({
+          name: dirName,
+          handle: dirHandle,
+          entries: refreshed,
+          lastRefreshedAt: Math.floor(Date.now() / 1000),
+        });
+      }
+      setOpenFilePath(rel);
+      setOpenFileHandle(fh);
+      setEditorText('');
+      setSavedEditorText('');
+      setNewFileName('');
+      setNewFileOpen(false);
+      onToast(`Created ${rel}`);
+    } catch (err) {
+      setEditorError(err instanceof Error ? err.message : 'Failed to create file.');
+    }
+  };
+
+  const handleApplyCode = async (code: string, suggestedPath: string | null) => {
+    if (!dirHandle) {
+      setEditorError('Open a local folder in the Files panel first to apply code.');
+      setWorkbenchOpen(true);
+      setWorkbenchTab('files');
+      return;
+    }
+    const targetPath = suggestedPath || openFilePath;
+    if (!targetPath) {
+      setEditorError('Select a file in the editor or include a file path in the code block.');
+      setWorkbenchOpen(true);
+      setWorkbenchTab('files');
+      return;
+    }
+    try {
+      const fh = await writeLocalFileByPath(dirHandle, targetPath, code);
+      setOpenFilePath(targetPath);
+      setOpenFileHandle(fh);
+      setEditorText(code);
+      setSavedEditorText(code);
+      setWorkbenchOpen(true);
+      setWorkbenchTab('files');
+      void handleRefreshFolder();
+      onToast(`Applied code to ${targetPath}`);
+    } catch (err) {
+      setEditorError(err instanceof Error ? err.message : 'Failed to write file.');
+    }
+  };
+
+  // Local runner actions
+  const handleConnectRunner = async () => {
+    setRunnerError(null);
+    if (!runnerToken.trim()) {
+      setRunnerError('Paste the pairing token printed when you run `npm run runner`.');
+      return;
+    }
+    try {
+      const res = await fetch(`${runnerUrl.replace(/\/+$/, '')}/api/status`, {
+        headers: { 'X-RepoSathi-Token': runnerToken.trim() },
+      });
+      if (!res.ok) {
+        setRunnerError(
+          res.status === 401
+            ? 'Invalid pairing token.'
+            : `Runner returned HTTP ${res.status}.`
+        );
+        return;
+      }
+      const data = (await res.json()) as { running: boolean; output: string };
+      setRunnerConnected(true);
+      setRunnerRunning(Boolean(data.running));
+      setRunnerOutput(data.output || '');
+      onToast('Connected to local runner.');
+    } catch {
+      setRunnerError('Could not reach local runner. Start it with: npm run runner');
+    }
+  };
+
+  const handleRunCommand = async () => {
+    setRunnerError(null);
+    if (!runnerCwd.trim()) {
+      setRunnerError('Enter the full local folder path (e.g. C:\\projects\\my-app).');
+      return;
+    }
+    try {
+      const res = await fetch(`${runnerUrl.replace(/\/+$/, '')}/api/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-RepoSathi-Token': runnerToken.trim(),
+        },
+        body: JSON.stringify({ command: runnerCmd, cwd: runnerCwd }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setRunnerError(data.error || `Run failed (HTTP ${res.status}).`);
+        return;
+      }
+      setRunnerRunning(true);
+    } catch {
+      setRunnerError('Lost connection to local runner.');
+      setRunnerConnected(false);
+    }
+  };
+
+  const handleStopCommand = async () => {
+    try {
+      await fetch(`${runnerUrl.replace(/\/+$/, '')}/api/stop`, {
+        method: 'POST',
+        headers: { 'X-RepoSathi-Token': runnerToken.trim() },
+      });
+    } catch {
+      // Ignore
+    }
+  };
+
+  const activeProviderMeta =
+    BUILDER_PROVIDERS.find((p) => p.id === currentProvider) ?? BUILDER_PROVIDERS[0];
+
   return (
-    <div className="rs-dot-grid relative flex min-h-full flex-col overflow-x-hidden">
-      <HeroCircuitArt />
-
-      <div className="relative z-10 mx-auto flex w-full max-w-[820px] flex-1 flex-col px-5 pt-12 pb-8 sm:px-8 sm:pt-16">
-        {/* Eyebrow + Headline */}
-        <div>
-          <div className="font-mono-code text-[12px] font-semibold tracking-[0.06em]" style={{ color: 'var(--rs-blue)' }}>
-            $ {repoContext.isLive ? 'REPOSITORY SYNCED' : 'WORKSPACE READY'}
+    <div className="flex h-full min-h-0 w-full overflow-hidden bg-white">
+      {/* Slide-out Left Conversations Drawer (switch across projects simultaneously) */}
+      <aside
+        className={`flex shrink-0 flex-col border-r border-slate-200 bg-[#f6f8fc] transition-[width,opacity] duration-200 overflow-hidden ${
+          chatsOpen ? 'w-[264px] opacity-100' : 'w-0 border-r-0 opacity-0'
+        }`}
+      >
+        <div className="flex w-[264px] flex-1 flex-col min-h-0">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5">
+            <span className="text-[12.5px] font-semibold text-slate-900">Build chats</span>
+            <button
+              type="button"
+              onClick={() => handleNewChat()}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-semibold text-white cursor-pointer"
+              style={{ backgroundColor: 'var(--rs-blue)' }}
+            >
+              <Plus className="h-3.5 w-3.5" /> New
+            </button>
           </div>
-          <h1
-            className="mt-3 text-[38px] font-bold leading-[1.08] tracking-[-0.03em] sm:text-[48px]"
-            style={{ color: 'var(--rs-text)' }}
-          >
-            Build with context.
-          </h1>
-          <p className="mt-2.5 text-[17px] leading-snug sm:text-[18px]" style={{ color: '#64748b' }}>
-            Understand your code. Automate your workflow.
-          </p>
-        </div>
 
-        {/* Prompt Input Card */}
-        <form onSubmit={handleSubmit} className="rs-prompt-card mt-8 rounded-2xl p-4 sm:p-5">
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                e.preventDefault();
-                handleSubmit();
-              }
-            }}
-            rows={2}
-            placeholder="Ask your project anything..."
-            className="w-full resize-none bg-transparent text-[15.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none min-h-[58px]"
-          />
-
-          {attachedFiles.length > 0 && (
-            <div className="mb-2 flex flex-wrap gap-1.5">
-              {attachedFiles.map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => toggleFile(f)}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono-code text-[11px] text-slate-600 hover:bg-slate-100 cursor-pointer"
-                >
-                  <FileText className="h-3 w-3" /> {f} ×
-                </button>
-              ))}
+          <div className="space-y-2 border-b border-slate-200 p-2.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={chatSearch}
+                onChange={(e) => setChatSearch(e.target.value)}
+                placeholder="Search chats..."
+                className="h-8 w-full rounded-md border border-slate-200 bg-white pr-2 pl-7 text-xs focus:border-[#2557e5] focus:outline-none"
+              />
             </div>
-          )}
+            <select
+              value={chatProjectFilter}
+              onChange={(e) => setChatProjectFilter(e.target.value)}
+              aria-label="Filter chats by project"
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-[11.5px] text-slate-700 focus:border-[#2557e5] focus:outline-none"
+            >
+              <option value="all">All projects ({conversations.length})</option>
+              {projectFilterOptions.map((label) => (
+                <option key={label} value={label}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <div ref={controlsRef} className="flex items-center justify-between gap-2 pt-2">
-            <div className="flex items-center gap-2.5">
-              {/* Attach file */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAttachOpen((v) => !v);
-                    setModelOpen(false);
-                  }}
-                  aria-label="Attach repository file"
-                  className="rs-focus-ring flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
-                >
-                  <Paperclip className="h-[18px] w-[18px]" />
-                </button>
-                {attachOpen && (
-                  <div
-                    className="absolute bottom-full left-0 z-30 mb-2 w-56 rounded-xl border bg-white p-1.5 shadow-lg"
-                    style={{ borderColor: 'var(--rs-border)' }}
-                  >
-                    <div className="px-2 py-1 text-[11px] font-medium text-slate-400">
-                      Attach context file
-                    </div>
-                    {repoContext.recentFiles.map((file) => {
-                      const active = attachedFiles.includes(file);
-                      return (
-                        <button
-                          key={file}
-                          type="button"
-                          onClick={() => toggleFile(file)}
-                          className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 font-mono-code text-[11.5px] text-slate-700 hover:bg-slate-50 cursor-pointer"
-                        >
-                          <span className="truncate">{file}</span>
-                          {active && <Check className="h-3.5 w-3.5 text-[#2557e5]" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+          <div className="flex-1 overflow-y-auto p-2 space-y-1">
+            {filteredConversations.length === 0 ? (
+              <div className="px-2 py-8 text-center text-[11.5px] text-slate-500">
+                No conversations yet. Start typing to create a build chat.
               </div>
-
-              <span className="h-5 w-px bg-slate-200" />
-
-              {/* Model pill selector */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setModelOpen((v) => !v);
-                    setAttachOpen(false);
-                  }}
-                  className="rs-focus-ring inline-flex h-9 items-center gap-2 rounded-lg border bg-white px-3 text-[13px] font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
-                  style={{ borderColor: '#d7dfec' }}
-                >
-                  <DeepSeekMark className="h-4 w-4 shrink-0" />
-                  <span>{activeModel.shortLabel}</span>
-                  <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-                </button>
-
-                {modelOpen && (
+            ) : (
+              filteredConversations.map((conv) => {
+                const active = conv.id === activeChat?.id;
+                const providerShort =
+                  BUILDER_PROVIDERS.find((p) => p.id === conv.providerId)?.shortLabel ??
+                  conv.providerId;
+                return (
                   <div
-                    className="absolute bottom-full left-0 z-30 mb-2 w-64 rounded-xl border bg-white p-1.5 shadow-lg"
-                    style={{ borderColor: 'var(--rs-border)' }}
+                    key={conv.id}
+                    className="group relative rounded-lg px-2.5 py-2 transition-colors"
+                    style={{
+                      backgroundColor: active ? '#e4ecfc' : 'transparent',
+                      border: active ? '1px solid #c2d4fa' : '1px solid transparent',
+                    }}
                   >
-                    {AI_MODES.map((m) => (
+                    {renamingId === conv.id ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          commitRename(conv.id);
+                        }}
+                      >
+                        <input
+                          autoFocus
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onBlur={() => commitRename(conv.id)}
+                          className="h-6 w-full rounded border border-[#2557e5] bg-white px-1.5 text-xs focus:outline-none"
+                        />
+                      </form>
+                    ) : (
                       <button
-                        key={m.id}
                         type="button"
                         onClick={() => {
-                          onChangeAIMode(m.id);
-                          setModelOpen(false);
+                          setActiveChatId(conv.id);
+                          setSendError(null);
                         }}
-                        className="flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-slate-50 cursor-pointer"
+                        className="w-full text-left cursor-pointer"
                       >
-                        <div>
-                          <div className="text-xs font-medium text-slate-900">{m.label}</div>
-                          <div className="mt-0.5 text-[11px] text-slate-500">{m.shortLabel}</div>
+                        <div className="flex items-start justify-between gap-2 pr-8">
+                          <span className="truncate text-[12.5px] font-semibold text-slate-900">
+                            {conv.title}
+                          </span>
+                          <span className="shrink-0 text-[10.5px] text-slate-400">
+                            {formatShortTime(conv.updatedAt)}
+                          </span>
                         </div>
-                        {m.id === aiMode && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2557e5]" />}
+                        <div className="mt-1 flex items-center gap-1.5 text-[10.5px] text-slate-500">
+                          <span className="max-w-[115px] truncate rounded bg-white/90 px-1.5 py-0.5 font-mono-code border border-slate-200/80">
+                            {conv.projectLabel}
+                          </span>
+                          <span className="truncate">{providerShort}</span>
+                        </div>
+                      </button>
+                    )}
+
+                    {renamingId !== conv.id && (
+                      <div className="absolute top-1.5 right-1.5 hidden items-center gap-0.5 rounded bg-white/90 p-0.5 shadow-sm group-hover:flex">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenamingId(conv.id);
+                            setRenameDraft(conv.title);
+                          }}
+                          aria-label="Rename chat"
+                          className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteChat(conv.id)}
+                          aria-label="Delete chat"
+                          className="rounded p-1 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* Center Build Chat Workspace */}
+      <div className="flex min-w-0 flex-1 flex-col bg-[#f8fafd]">
+        {/* Workspace Toolbar */}
+        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setChatsOpen((v) => !v)}
+              title={chatsOpen ? 'Hide chats panel' : 'Show chats panel'}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              <PanelLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Chats</span>
+            </button>
+
+            <span className="h-4 w-px bg-slate-200" />
+
+            <select
+              value={currentProjectLabel}
+              onChange={(e) => {
+                const label = e.target.value;
+                const found = projects.find((p) => p.full_name === label);
+                handleChangeChatProject(label, found?.id ?? null);
+              }}
+              aria-label="Active project for this chat"
+              className="h-7 max-w-[190px] truncate rounded-md border border-slate-200 bg-slate-50 px-2 font-mono-code text-[11.5px] text-slate-800 focus:border-[#2557e5] focus:outline-none"
+            >
+              <option value="Local workspace">Local workspace</option>
+              {dirName && <option value={dirName}>{dirName} (local)</option>}
+              {projects.map((p) => (
+                <option key={p.id} value={p.full_name}>
+                  {p.full_name}
+                </option>
+              ))}
+            </select>
+
+            {activeChat && (
+              <span className="hidden truncate text-[12px] font-medium text-slate-500 md:inline">
+                {activeChat.title}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setWorkbenchOpen((v) => !v)}
+            title={workbenchOpen ? 'Hide editor and runner' : 'Show editor and runner'}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <PanelRight className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Workbench</span>
+          </button>
+        </div>
+
+        {/* Message Stream */}
+        <div className="rs-dot-grid flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+          <div className="mx-auto max-w-[760px] space-y-4">
+            {!activeChat || activeChat.messages.length === 0 ? (
+              <div className="py-12">
+                <div
+                  className="font-mono-code text-[11.5px] font-semibold tracking-[0.06em]"
+                  style={{ color: 'var(--rs-blue)' }}
+                >
+                  $ BUILD WORKSPACE
+                </div>
+                <h1 className="mt-2 text-[28px] font-bold tracking-[-0.025em] text-slate-900 sm:text-[34px]">
+                  Build projects in one place.
+                </h1>
+                <p className="mt-1.5 text-[14.5px] text-slate-600">
+                  Switch between AIs mid-chat, keep separate threads per project, edit local files directly, and run commands via your local runner.
+                </p>
+
+                <div className="mt-6 flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenFolder()}
+                    className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <FolderOpen className="h-4 w-4 text-[#2557e5]" />
+                    Open local folder
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWorkbenchOpen(true);
+                      setWorkbenchTab('run');
+                    }}
+                    className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Terminal className="h-4 w-4 text-[#2557e5]" />
+                    Run locally
+                  </button>
+                  <Link
+                    to="/ai-models"
+                    className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                  >
+                    <Settings2 className="h-4 w-4 text-[#2557e5]" />
+                    Configure AIs
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              activeChat.messages.map((msg) => {
+                const isUser = msg.role === 'user';
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
+                  >
+                    <div
+                      className={`max-w-[92%] rounded-xl px-4 py-3 text-[13.5px] leading-relaxed ${
+                        isUser
+                          ? 'bg-[#e8f0fe] text-slate-900 border border-[#c7d9fc]'
+                          : 'bg-white text-slate-800 border border-slate-200'
+                      }`}
+                    >
+                      <div className="mb-1.5 flex items-center gap-2 text-[11px] text-slate-500">
+                        <span className="font-semibold text-slate-700">
+                          {isUser ? 'You' : msg.modelName || activeProviderMeta.shortLabel}
+                        </span>
+                        {msg.attachedFiles.length > 0 && (
+                          <span className="font-mono-code text-[10.5px] text-slate-400">
+                            · {msg.attachedFiles.join(', ')}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {splitMessageSegments(msg.content).map((seg, idx) => {
+                          if (seg.type === 'text') {
+                            return (
+                              <div key={idx} className="whitespace-pre-wrap">
+                                {seg.text.trim()}
+                              </div>
+                            );
+                          }
+                          const key = `${msg.id}-${idx}`;
+                          return (
+                            <div
+                              key={key}
+                              className="overflow-hidden rounded-lg border border-slate-200 bg-slate-950 text-slate-100"
+                            >
+                              <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-1.5 text-[11px]">
+                                <span className="font-mono-code text-slate-400">
+                                  {seg.filePath || seg.language || 'code'}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  {!isUser && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleApplyCode(seg.code, seg.filePath)
+                                      }
+                                      className="inline-flex items-center gap-1 rounded bg-[#2557e5] px-2 py-0.5 text-[10.5px] font-medium text-white hover:bg-[#1d4ed8] cursor-pointer"
+                                    >
+                                      <Code2 className="h-3 w-3" />
+                                      Apply{seg.filePath ? ` to ${seg.filePath}` : ''}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await navigator.clipboard.writeText(seg.code).catch(() => {});
+                                      setCopiedKey(key);
+                                      window.setTimeout(() => setCopiedKey(null), 1500);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10.5px] text-slate-200 hover:bg-slate-700 cursor-pointer"
+                                  >
+                                    {copiedKey === key ? (
+                                      <Check className="h-3 w-3 text-emerald-400" />
+                                    ) : (
+                                      <Copy className="h-3 w-3" />
+                                    )}
+                                    {copiedKey === key ? 'Copied' : 'Copy'}
+                                  </button>
+                                </div>
+                              </div>
+                              <pre className="max-h-72 overflow-auto p-3 font-mono-code text-[11.5px] leading-relaxed">
+                                {seg.code}
+                              </pre>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+
+            {sending && (
+              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 w-fit">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2557e5]" />
+                Waiting for {activeProviderMeta.shortLabel} ({currentModelLabel})...
+              </div>
+            )}
+
+            {sendError && (
+              <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                {sendError}
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+        </div>
+
+        {/* Composer */}
+        <div className="shrink-0 border-t border-slate-200 bg-white p-3">
+          <form onSubmit={handleSend} className="rs-prompt-card mx-auto max-w-[760px] rounded-xl p-2.5">
+            {attachedPaths.length > 0 && (
+              <div className="mb-1.5 flex flex-wrap gap-1.5">
+                {attachedPaths.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setAttachedPaths((prev) => prev.filter((x) => x !== p))}
+                    className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono-code text-[10.5px] text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    {p} <X className="h-3 w-3" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <textarea
+              value={currentDraft}
+              onChange={(e) =>
+                setDrafts((prev) => ({ ...prev, [currentDraftKey]: e.target.value }))
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleSend();
+                }
+              }}
+              rows={2}
+              placeholder="Describe what to build, edit, or fix..."
+              className="w-full resize-none bg-transparent px-1 text-[13.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            />
+
+            <div ref={composerControlsRef} className="mt-1.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {/* Attach local file */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachMenuOpen((v) => !v);
+                      setProviderMenuOpen(false);
+                    }}
+                    aria-label="Attach local file"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                  >
+                    <Paperclip className="h-4 w-4" />
+                  </button>
+                  {attachMenuOpen && (
+                    <div className="absolute bottom-full left-0 z-30 mb-2 w-60 rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg">
+                      <div className="px-2 py-1 text-[11px] font-medium text-slate-400">
+                        Attach local file content
+                      </div>
+                      {dirEntries.filter((e) => e.kind === 'file').length === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false);
+                            void handleOpenFolder();
+                          }}
+                          className="w-full rounded px-2 py-2 text-left text-xs text-[#2557e5] hover:bg-slate-50 cursor-pointer"
+                        >
+                          Open local folder to attach files...
+                        </button>
+                      ) : (
+                        <div className="max-h-52 overflow-y-auto">
+                          {dirEntries
+                            .filter((e) => e.kind === 'file')
+                            .slice(0, 40)
+                            .map((f) => {
+                              const active = attachedPaths.includes(f.path);
+                              return (
+                                <button
+                                  key={f.path}
+                                  type="button"
+                                  onClick={() =>
+                                    setAttachedPaths((prev) =>
+                                      prev.includes(f.path)
+                                        ? prev.filter((x) => x !== f.path)
+                                        : [...prev, f.path]
+                                    )
+                                  }
+                                  className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 font-mono-code text-[11px] text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                >
+                                  <span className="truncate">{f.path}</span>
+                                  {active && <Check className="h-3 w-3 shrink-0 text-[#2557e5]" />}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Multi-AI Provider Selector */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProviderMenuOpen((v) => !v);
+                      setAttachMenuOpen(false);
+                    }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5 text-[#2557e5]" />
+                    <span className="max-w-[170px] truncate">
+                      {activeProviderMeta.shortLabel} · {currentModelLabel}
+                    </span>
+                    <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                  </button>
+                  {providerMenuOpen && (
+                    <div className="absolute bottom-full left-0 z-30 mb-2 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                      {BUILDER_PROVIDERS.map((p) => {
+                        const active = p.id === currentProvider;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => handleChangeProvider(p.id)}
+                            className="flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-slate-50 cursor-pointer"
+                          >
+                            <div>
+                              <div className="text-xs font-semibold text-slate-900">{p.label}</div>
+                              <div className="mt-0.5 text-[11px] text-slate-500">
+                                {getActiveModelLabel(p.id, aiSettings)}
+                              </div>
+                            </div>
+                            {active && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2557e5]" />}
+                          </button>
+                        );
+                      })}
+                      <div className="mt-1 border-t border-slate-100 pt-1">
+                        <Link
+                          to="/ai-models"
+                          className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[11.5px] font-semibold text-[#2557e5] hover:bg-slate-50"
+                        >
+                          Configure API keys & models
+                          <ArrowRight className="h-3 w-3" />
+                        </Link>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={sending || !currentDraft.trim()}
+                aria-label="Send build instruction"
+                className="flex h-8 w-9 items-center justify-center rounded-lg text-white disabled:opacity-45 cursor-pointer"
+                style={{ backgroundColor: 'var(--rs-blue)' }}
+              >
+                {sending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      {/* Slide-out Right Workbench (Files & Editor | Run locally | Preview) */}
+      <aside
+        className={`flex shrink-0 flex-col border-l border-slate-200 bg-white transition-[width,opacity] duration-200 overflow-hidden ${
+          workbenchOpen ? 'w-[380px] xl:w-[440px] opacity-100' : 'w-0 border-l-0 opacity-0'
+        }`}
+      >
+        <div className="flex w-[380px] xl:w-[440px] flex-1 flex-col min-h-0">
+          {/* Tabs */}
+          <div className="flex h-11 shrink-0 items-center border-b border-slate-200 px-2 gap-1">
+            {[
+              { id: 'files' as const, label: 'Files', icon: FileCode2 },
+              { id: 'run' as const, label: 'Run', icon: Terminal },
+              { id: 'preview' as const, label: 'Preview', icon: Globe },
+            ].map(({ id, label, icon: Icon }) => {
+              const active = workbenchTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setWorkbenchTab(id)}
+                  className="inline-flex h-full items-center gap-1.5 border-b-2 px-3 text-[12px] font-medium cursor-pointer"
+                  style={{
+                    borderBottomColor: active ? 'var(--rs-blue)' : 'transparent',
+                    color: active ? 'var(--rs-blue-ink)' : '#475569',
+                  }}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          {workbenchTab === 'files' && (
+            <div className="flex flex-1 flex-col min-h-0">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
+                <span className="truncate font-mono-code text-[11.5px] font-semibold text-slate-800">
+                  {dirName || 'No folder opened'}
+                </span>
+                <div className="flex items-center gap-1">
+                  {dirHandle && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setNewFileOpen((v) => !v)}
+                        title="New file"
+                        className="rounded p-1 text-slate-600 hover:bg-slate-200/70 cursor-pointer"
+                      >
+                        <FilePlus2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRefreshFolder()}
+                        title="Refresh folder"
+                        className="rounded p-1 text-slate-600 hover:bg-slate-200/70 cursor-pointer"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenFolder()}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <FolderOpen className="h-3 w-3" />
+                    {dirHandle ? 'Switch' : 'Open'}
+                  </button>
+                </div>
+              </div>
+
+              {editorError && (
+                <div className="border-b border-red-200 bg-red-50 px-3 py-1.5 text-[11px] text-red-700">
+                  {editorError}
+                </div>
+              )}
+
+              {newFileOpen && dirHandle && (
+                <form
+                  onSubmit={handleCreateFile}
+                  className="flex items-center gap-1.5 border-b border-slate-200 bg-white p-2"
+                >
+                  <input
+                    autoFocus
+                    type="text"
+                    value={newFileName}
+                    onChange={(e) => setNewFileName(e.target.value)}
+                    placeholder="src/example.ts"
+                    className="h-7 flex-1 rounded border border-slate-200 px-2 font-mono-code text-[11px] focus:border-[#2557e5] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="h-7 rounded px-2.5 text-[11px] font-semibold text-white cursor-pointer"
+                    style={{ backgroundColor: 'var(--rs-blue)' }}
+                  >
+                    Create
+                  </button>
+                </form>
+              )}
+
+              {!dirHandle ? (
+                <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+                  <FolderOpen className="h-7 w-7 text-slate-400" />
+                  <p className="mt-2 text-xs font-semibold text-slate-800">
+                    Edit local project files directly
+                  </p>
+                  <p className="mt-1 text-[11.5px] text-slate-500">
+                    {isLocalFolderSupported()
+                      ? 'Select any folder on your computer to read, edit, save, and attach files to any AI chat.'
+                      : 'Direct folder access requires Chrome or Edge.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenFolder()}
+                    className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white cursor-pointer"
+                    style={{ backgroundColor: 'var(--rs-blue)' }}
+                  >
+                    Open local folder
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-1 flex-col min-h-0">
+                  <div className="border-b border-slate-200 p-2">
+                    <input
+                      type="search"
+                      value={fileFilter}
+                      onChange={(e) => setFileFilter(e.target.value)}
+                      placeholder="Filter files..."
+                      className="h-7 w-full rounded border border-slate-200 px-2 text-[11px] focus:border-[#2557e5] focus:outline-none"
+                    />
+                  </div>
+                  <div className="max-h-40 shrink-0 overflow-y-auto border-b border-slate-200 p-1.5 space-y-0.5">
+                    {filteredLocalFiles.map((f) => (
+                      <button
+                        key={f.path}
+                        type="button"
+                        onClick={() => void handleSelectFile(f)}
+                        className="flex h-6 w-full items-center gap-1.5 rounded px-2 text-left font-mono-code text-[11px] hover:bg-slate-100 cursor-pointer"
+                        style={{
+                          backgroundColor: openFilePath === f.path ? 'var(--rs-blue-soft)' : undefined,
+                          color: openFilePath === f.path ? 'var(--rs-blue-ink)' : '#334155',
+                        }}
+                      >
+                        <FileCode2 className="h-3 w-3 shrink-0 text-slate-400" />
+                        <span className="truncate">{f.path}</span>
                       </button>
                     ))}
                   </div>
-                )}
+
+                  {/* Editor */}
+                  <div className="flex flex-1 flex-col min-h-0">
+                    <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px]">
+                      <span className="truncate font-mono-code text-slate-700">
+                        {openFilePath ? `${openFilePath}${isDirty ? ' *' : ''}` : 'Select a file'}
+                      </span>
+                      {openFilePath && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAttachedPaths((prev) =>
+                                prev.includes(openFilePath) ? prev : [...prev, openFilePath]
+                              )
+                            }
+                            className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          >
+                            Attach
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingFile || !isDirty}
+                            onClick={() => void handleSaveFile()}
+                            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] font-semibold text-white disabled:opacity-45 cursor-pointer"
+                            style={{ backgroundColor: 'var(--rs-blue)' }}
+                          >
+                            <Save className="h-3 w-3" /> Save
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <textarea
+                      value={editorText}
+                      onChange={(e) => setEditorText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+                          e.preventDefault();
+                          void handleSaveFile();
+                        }
+                      }}
+                      disabled={!openFilePath}
+                      spellCheck={false}
+                      placeholder="Select a file above to edit..."
+                      className="flex-1 resize-none bg-white p-3 font-mono-code text-[11.5px] leading-relaxed text-slate-900 focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {workbenchTab === 'run' && (
+            <div className="flex flex-1 flex-col min-h-0 p-3 space-y-3 overflow-y-auto">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11.5px] text-slate-600">
+                <div className="font-semibold text-slate-800">Local Runner Bridge</div>
+                <p className="mt-1">
+                  Browsers cannot run terminal commands directly. Start RepoSathi&apos;s local bridge in your terminal:
+                </p>
+                <pre className="mt-2 rounded bg-slate-900 px-2.5 py-1.5 font-mono-code text-[11px] text-slate-100">
+                  npm run runner
+                </pre>
               </div>
-            </div>
 
-            {/* Submit button */}
-            <button
-              type="submit"
-              aria-label="Submit prompt"
-              className="rs-focus-ring flex h-9 w-11 items-center justify-center rounded-lg text-white transition-colors cursor-pointer"
-              style={{ backgroundColor: 'var(--rs-blue)' }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--rs-blue-hover)')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--rs-blue)')}
-            >
-              <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
-            </button>
-          </div>
-        </form>
-
-        {/* Quick actions row */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[13.5px] font-medium text-slate-800">
-          <button
-            type="button"
-            onClick={() => {
-              setPrompt(TASK_RECIPES[2].defaultPrompt);
-            }}
-            className="rs-focus-ring inline-flex items-center gap-2 rounded-md px-2 py-1 hover:bg-slate-200/50 cursor-pointer"
-          >
-            <Code2 className="h-4 w-4 text-slate-600" />
-            <span>Explain repository</span>
-          </button>
-
-          <span className="hidden h-4 w-px bg-slate-300 sm:block" />
-
-          <button
-            type="button"
-            onClick={() => {
-              setPrompt(TASK_RECIPES[1].defaultPrompt);
-            }}
-            className="rs-focus-ring inline-flex items-center gap-2 rounded-md px-2 py-1 hover:bg-slate-200/50 cursor-pointer"
-          >
-            <FileCode2 className="h-4 w-4 text-slate-600" />
-            <span>Review changes</span>
-          </button>
-
-          <span className="hidden h-4 w-px bg-slate-300 sm:block" />
-
-          <button
-            type="button"
-            onClick={() => navigate('/workflows')}
-            className="rs-focus-ring inline-flex items-center gap-2 rounded-md px-2 py-1 hover:bg-slate-200/50 cursor-pointer"
-          >
-            <Workflow className="h-4 w-4 text-slate-600" />
-            <span>Create workflow</span>
-          </button>
-        </div>
-
-        {/* Lower two-column split */}
-        <section className="mt-14 grid grid-cols-1 gap-10 md:grid-cols-2 md:gap-0">
-          {/* Left: Current repository */}
-          <div className="md:border-r md:border-slate-200 md:pr-10">
-            <h2 className="text-[17px] font-bold tracking-[-0.01em] text-slate-900">
-              Current repository
-            </h2>
-
-            <div className="mt-4 flex flex-wrap items-center gap-2 text-[12px]">
-              <GitHubMark className="h-5 w-5 text-slate-900" />
-              <span className="rounded-md bg-[#eef2f8] px-2.5 py-1 font-mono-code font-medium text-slate-800">
-                {repoContext.fullName}
-              </span>
-              <span className="h-4 w-px bg-slate-300" />
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#eef2f8] px-2 py-1 font-mono-code text-slate-600">
-                <GitBranch className="h-3 w-3" /> {repoContext.branch}
-              </span>
-              <span className="h-4 w-px bg-slate-300" />
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#eef2f8] px-2 py-1 font-mono-code text-slate-600">
-                <GitCommitHorizontal className="h-3.5 w-3.5" /> {repoContext.commitRef}
-              </span>
-            </div>
-
-            <div className="mt-5">
-              <div className="text-[12.5px] font-medium text-slate-500">Recent files</div>
-              <ul className="mt-2.5 space-y-2">
-                {repoContext.recentFiles.slice(0, 3).map((file) => (
-                  <li key={file} className="flex items-center gap-2.5 font-mono-code text-[13px] text-slate-800">
-                    <FileText className="h-4 w-4 shrink-0 text-slate-400" />
-                    <span className="truncate">{file}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <Link
-              to={repoContext.projectId ? `/projects?explore=${encodeURIComponent(repoContext.projectId)}` : '/projects'}
-              className="mt-5 inline-flex items-center gap-1.5 text-[13px] font-semibold hover:underline"
-              style={{ color: 'var(--rs-blue)' }}
-            >
-              Explore repository <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-
-          {/* Right: Recent workflows */}
-          <div className="md:pl-10">
-            <h2 className="text-[17px] font-bold tracking-[-0.01em] text-slate-900">
-              Recent workflows
-            </h2>
-
-            <div className="mt-4 divide-y divide-slate-200">
-              {recentWorkflows.map((wf) => (
-                <Link
-                  key={wf.id}
-                  to="/workflows"
-                  className="flex items-center justify-between gap-3 py-3.5 first:pt-1 hover:opacity-80"
-                >
-                  <span className="flex min-w-0 items-center gap-3 text-[13.5px] font-medium text-slate-900">
-                    <Workflow className="h-[18px] w-[18px] shrink-0" style={{ color: 'var(--rs-blue)' }} />
-                    <span className="truncate">{wf.title}</span>
-                  </span>
-                  {wf.status === 'completed' ? (
-                    <span
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium"
-                      style={{ backgroundColor: 'var(--rs-blue-soft)', color: 'var(--rs-blue-ink)' }}
+              <div className="space-y-2 text-xs">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Runner URL
+                  </label>
+                  <input
+                    value={runnerUrl}
+                    onChange={(e) => setRunnerUrl(e.target.value)}
+                    className="h-8 w-full rounded-md border border-slate-200 px-2.5 font-mono-code text-[11.5px] focus:border-[#2557e5] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Pairing token (printed by runner)
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="password"
+                      value={runnerToken}
+                      onChange={(e) => setRunnerToken(e.target.value)}
+                      placeholder="Paste token..."
+                      className="h-8 flex-1 rounded-md border border-slate-200 px-2.5 font-mono-code text-[11.5px] focus:border-[#2557e5] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleConnectRunner()}
+                      className="h-8 rounded-md px-3 text-xs font-semibold text-white cursor-pointer"
+                      style={{ backgroundColor: runnerConnected ? '#16a34a' : 'var(--rs-blue)' }}
                     >
-                      <Check className="h-3 w-3" strokeWidth={2.5} /> Completed
-                    </span>
-                  ) : (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#edf0f5] px-2.5 py-1 text-[11.5px] font-medium text-slate-700">
-                      <Clock className="h-3 w-3" /> Needs review
-                    </span>
-                  )}
-                </Link>
-              ))}
+                      {runnerConnected ? 'Connected' : 'Connect'}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Project directory path
+                  </label>
+                  <input
+                    value={runnerCwd}
+                    onChange={(e) => setRunnerCwd(e.target.value)}
+                    placeholder="C:\path\to\your-project"
+                    className="h-8 w-full rounded-md border border-slate-200 px-2.5 font-mono-code text-[11.5px] focus:border-[#2557e5] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Command
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={runnerCmd}
+                      onChange={(e) => setRunnerCmd(e.target.value)}
+                      className="h-8 flex-1 rounded-md border border-slate-200 px-2.5 font-mono-code text-[11.5px] focus:border-[#2557e5] focus:outline-none"
+                    />
+                    {runnerRunning ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleStopCommand()}
+                        className="inline-flex h-8 items-center gap-1 rounded-md bg-red-600 px-3 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        <Square className="h-3 w-3" /> Stop
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!runnerConnected}
+                        onClick={() => void handleRunCommand()}
+                        className="inline-flex h-8 items-center gap-1 rounded-md px-3 text-xs font-semibold text-white disabled:opacity-45 cursor-pointer"
+                        style={{ backgroundColor: 'var(--rs-blue)' }}
+                      >
+                        <Play className="h-3 w-3" /> Run
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {runnerError && (
+                <div className="rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-[11px] text-red-700">
+                  {runnerError}
+                </div>
+              )}
+
+              <pre className="min-h-[160px] flex-1 overflow-auto rounded-lg bg-slate-950 p-3 font-mono-code text-[11px] leading-relaxed text-slate-100 whitespace-pre-wrap">
+                {runnerOutput || 'Output will appear here when a command runs.'}
+              </pre>
             </div>
+          )}
 
-            <Link
-              to="/workflows"
-              className="mt-5 inline-flex items-center gap-1.5 text-[13px] font-semibold hover:underline"
-              style={{ color: 'var(--rs-blue)' }}
-            >
-              View workflows <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </section>
-
-        {/* Bottom Connected tools bar */}
-        <footer className="mt-auto pt-12">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-200 pt-5 text-[13px]">
-            <span className="font-medium text-slate-500">Connected tools</span>
-            <span className="hidden h-4 w-px bg-slate-300 sm:block" />
-            <span className="inline-flex items-center gap-2 font-medium text-slate-800">
-              <GitHubMark className="h-[18px] w-[18px]" /> GitHub
-            </span>
-            <span className="hidden h-4 w-px bg-slate-200 sm:block" />
-            <span className="inline-flex items-center gap-2 font-medium text-slate-800">
-              <LinearMark className="h-[17px] w-[17px]" /> Linear
-            </span>
-            <span className="hidden h-4 w-px bg-slate-200 sm:block" />
-            <span className="inline-flex items-center gap-2 font-medium text-slate-800">
-              <OllamaMark className="h-[18px] w-[18px]" /> Ollama
-            </span>
-            <span className="hidden h-4 w-px bg-slate-200 sm:block" />
-            <Link
-              to="/integrations"
-              className="inline-flex items-center gap-1 font-semibold hover:underline"
-              style={{ color: 'var(--rs-blue)' }}
-            >
-              <Plus className="h-3.5 w-3.5" /> Connect
-            </Link>
-          </div>
-        </footer>
-      </div>
+          {workbenchTab === 'preview' && (
+            <div className="flex flex-1 flex-col min-h-0">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setPreviewUrl(previewUrlInput.trim());
+                  setPreviewNonce((n) => n + 1);
+                }}
+                className="flex items-center gap-1.5 border-b border-slate-200 bg-slate-50 p-2"
+              >
+                <input
+                  type="url"
+                  value={previewUrlInput}
+                  onChange={(e) => setPreviewUrlInput(e.target.value)}
+                  placeholder="http://localhost:3000"
+                  className="h-7 flex-1 rounded border border-slate-200 bg-white px-2 font-mono-code text-[11px] focus:border-[#2557e5] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="h-7 rounded px-2.5 text-[11px] font-semibold text-white cursor-pointer"
+                  style={{ backgroundColor: 'var(--rs-blue)' }}
+                >
+                  Load
+                </button>
+                {previewUrl && (
+                  <a
+                    href={previewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="Open preview in new tab"
+                    className="rounded p-1 text-slate-500 hover:bg-slate-200/70"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </form>
+              {previewUrl ? (
+                <iframe
+                  key={`${previewUrl}-${previewNonce}`}
+                  src={previewUrl}
+                  title="Local app preview"
+                  sandbox="allow-scripts allow-same-origin allow-forms"
+                  className="flex-1 w-full border-0 bg-white"
+                />
+              ) : (
+                <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-xs text-slate-500">
+                  <Globe className="h-7 w-7 text-slate-400" />
+                  <p className="mt-2 font-medium text-slate-800">Local preview</p>
+                  <p className="mt-1 text-[11.5px]">
+                    Enter your running dev server URL (e.g. <span className="font-mono-code">http://localhost:3000</span>) and click Load.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </aside>
     </div>
   );
 }

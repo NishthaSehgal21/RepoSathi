@@ -66,10 +66,34 @@ async function fetchSnapshot(fullName: string, windowDays: number) {
     dailyIssues[day] = 0;
   }
 
-  for (const c of Array.isArray(commits) ? commits : []) {
-    const dateStr = ((c as { commit?: { author?: { date?: string } } })?.commit?.author?.date ?? '').slice(0, 10);
+  const rawCommits = Array.isArray(commits)
+    ? (commits as Array<{
+        sha?: string;
+        html_url?: string;
+        commit?: {
+          message?: string;
+          author?: { name?: string; date?: string };
+        };
+      }>)
+    : [];
+
+  for (const c of rawCommits) {
+    const dateStr = (c?.commit?.author?.date ?? '').slice(0, 10);
     if (dateStr in dailyCommits) dailyCommits[dateStr] += 1;
   }
+
+  const latestCommitSha =
+    rawCommits.length > 0 && rawCommits[0].sha
+      ? rawCommits[0].sha.slice(0, 7)
+      : null;
+
+  const recentCommits = rawCommits.slice(0, 10).map((c) => ({
+    sha: (c.sha ?? '').slice(0, 7),
+    message: (c.commit?.message ?? '').split('\n')[0].slice(0, 140),
+    author: c.commit?.author?.name ?? 'Unknown',
+    date: c.commit?.author?.date ?? null,
+    url: c.html_url ?? null,
+  }));
 
   let openPrs = 0;
   let mergedPrs = 0;
@@ -120,7 +144,9 @@ async function fetchSnapshot(fullName: string, windowDays: number) {
       open_prs_count: openPrs,
       merged_prs_count: mergedPrs,
       closed_prs_count: closedPrs,
-      commits_count: Array.isArray(commits) ? commits.length : 0,
+      commits_count: rawCommits.length,
+      latest_commit_sha: latestCommitSha,
+      recent_commits: recentCommits,
       languages: languages && typeof languages === 'object' ? languages : {},
       daily_series: Object.keys(dailyCommits)
         .sort()

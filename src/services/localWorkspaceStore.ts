@@ -1,11 +1,17 @@
-// Persistent local workspace store for Command Center workflows & audit events.
-// Survives browser reloads (Strategy PDF Acceptance Test #4) without faking backend calls.
+// Local browser persistence for user-created workflows and audit entries.
+// Starts completely empty — never seeds demo or placeholder data.
 
-import type { ProjectOption, WorkflowPlan, WorkflowStep } from '../types/domain';
-import { INITIAL_DEMO_WORKFLOW } from '../data/demoWorkspaceData';
+import type { WorkflowPlan, WorkflowStep } from '../types/domain';
+import type { ActiveRepoContext } from '../components/shell/AppShell';
 
-const WORKFLOW_KEY = 'reposathi_active_workflow_v2';
-const AUDIT_KEY = 'reposathi_local_audit_v2';
+const WORKFLOW_KEY = 'reposathi_active_workflow_v3';
+const AUDIT_KEY = 'reposathi_local_audit_v3';
+const LEGACY_KEYS = [
+  'reposathi_active_workflow_v2',
+  'reposathi_local_audit_v2',
+  'reposathi_active_workflow_v1',
+  'reposathi_local_audit_v1',
+];
 
 export interface LocalAuditEntry {
   id: string;
@@ -29,35 +35,57 @@ export interface LocalAuditEntry {
   receiptId?: string;
 }
 
-export function loadLocalWorkflow(): WorkflowPlan {
+export function purgeLegacySiteData(): void {
+  try {
+    for (const key of LEGACY_KEYS) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearAllLocalSiteData(): void {
+  try {
+    const keysToDelete: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith('reposathi_')) {
+        keysToDelete.push(k);
+      }
+    }
+    for (const k of keysToDelete) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadLocalWorkflow(): WorkflowPlan | null {
   try {
     const raw = window.localStorage.getItem(WORKFLOW_KEY);
-    if (!raw) return INITIAL_DEMO_WORKFLOW;
+    if (!raw) return null;
     const parsed = JSON.parse(raw) as WorkflowPlan;
     if (parsed && Array.isArray(parsed.steps) && parsed.steps.length > 0) {
       return parsed;
     }
   } catch {
-    // Fall back to default sandbox workflow
+    return null;
   }
-  return INITIAL_DEMO_WORKFLOW;
+  return null;
 }
 
-export function saveLocalWorkflow(plan: WorkflowPlan): void {
+export function saveLocalWorkflow(plan: WorkflowPlan | null): void {
   try {
+    if (!plan) {
+      window.localStorage.removeItem(WORKFLOW_KEY);
+      return;
+    }
     window.localStorage.setItem(WORKFLOW_KEY, JSON.stringify(plan));
   } catch {
     // Ignore quota/storage errors
   }
-}
-
-export function resetLocalWorkflow(): WorkflowPlan {
-  try {
-    window.localStorage.removeItem(WORKFLOW_KEY);
-  } catch {
-    // Ignore storage errors
-  }
-  return INITIAL_DEMO_WORKFLOW;
 }
 
 export function loadLocalAudit(): LocalAuditEntry[] {
@@ -91,7 +119,7 @@ export function appendLocalAudit(
 export function buildManualStepPrompt(
   step: WorkflowStep,
   allSteps: WorkflowStep[],
-  project?: ProjectOption
+  repo?: ActiveRepoContext | null
 ): string {
   const deps = allSteps.filter((s) => step.dependencyIds.includes(s.id));
   const depBlock =
@@ -103,7 +131,9 @@ export function buildManualStepPrompt(
 
   return [
     `[RepoSathi Focused Prompt · Step ${step.order} · ${step.operationType}]`,
-    project ? `Repository: ${project.repository} (branch: ${project.defaultBranch}, ref: ${project.lastCommitRef})` : '',
+    repo && repo.isLive
+      ? `Repository: ${repo.fullName}${repo.branch ? ` (branch: ${repo.branch})` : ''}`
+      : '',
     `Target record: ${step.targetRecord}`,
     `Task: ${step.instruction}`,
     ``,
@@ -123,18 +153,20 @@ export function buildManualStepPrompt(
 
 export function exportWorkflowMarkdown(
   plan: WorkflowPlan,
-  project: ProjectOption,
+  repo: ActiveRepoContext | null,
   events: LocalAuditEntry[]
 ): string {
   const lines: string[] = [
     `# ${plan.title}`,
     ``,
     `> Exported: ${new Date().toISOString()}`,
-    `> Source: RepoSathi local sandbox workflow (no production writes executed)`,
+    `> Source: RepoSathi workflow export`,
     ``,
     `## Context`,
     `- **Workflow ID:** \`${plan.id}\``,
-    `- **Project:** ${project.name} (\`${project.repository}\`, branch \`${project.defaultBranch}\`, ref \`${project.lastCommitRef}\`)`,
+    repo && repo.isLive
+      ? `- **Repository:** \`${repo.fullName}\`${repo.branch ? ` (branch \`${repo.branch}\`)` : ''}`
+      : `- **Repository:** None connected`,
     `- **AI Mode:** \`${plan.aiMode}\``,
     `- **Target Apps:** ${plan.selectedApps.join(', ') || 'workspace only'}`,
     ``,
@@ -159,7 +191,11 @@ export function exportWorkflowMarkdown(
       );
     }
     if (s.sourceEvidence.length > 0) {
-      lines.push(`- **Evidence:** ${s.sourceEvidence.map((e) => `${e.label} (${e.recordId}${e.refVersion ? `@${e.refVersion}` : ''})`).join('; ')}`);
+      lines.push(
+        `- **Evidence:** ${s.sourceEvidence
+          .map((e) => `${e.label} (${e.recordId}${e.refVersion ? `@${e.refVersion}` : ''})`)
+          .join('; ')}`
+      );
     }
     lines.push(``, `**Summary:** ${s.resultSummary}`, ``, '```text', s.resultDetail, '```');
   }
@@ -175,21 +211,23 @@ export function exportWorkflowMarkdown(
 
 export function exportWorkflowJson(
   plan: WorkflowPlan,
-  project: ProjectOption,
+  repo: ActiveRepoContext | null,
   events: LocalAuditEntry[]
 ): string {
   return JSON.stringify(
     {
-      schema: 'reposathi.workflow.export.v2',
+      schema: 'reposathi.workflow.export.v3',
       exportedAt: new Date().toISOString(),
-      isSandbox: plan.isDemo,
-      project: {
-        id: project.id,
-        name: project.name,
-        repository: project.repository,
-        branch: project.defaultBranch,
-        ref: project.lastCommitRef,
-      },
+      project:
+        repo && repo.isLive
+          ? {
+              id: repo.projectId,
+              name: repo.displayName,
+              repository: repo.fullName,
+              branch: repo.branch,
+              ref: repo.commitRef,
+            }
+          : null,
       workflow: plan,
       recentAuditEvents: events.slice(0, 30),
     },

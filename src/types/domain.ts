@@ -1,4 +1,4 @@
-// Core typed domain contracts for RepoSathi frontend & future FastAPI backend
+// Core typed domain contracts for RepoSathi frontend & Supabase backend
 
 export type ThemeMode = 'dark' | 'light';
 
@@ -12,7 +12,6 @@ export type RouteKey =
   | 'activity'
   | 'settings';
 
-// Exact 9 workflow step states requested
 export type WorkflowStepStatus =
   | 'draft'
   | 'pending'
@@ -57,49 +56,6 @@ export type RecipeId =
   | 'pull_request_review'
   | 'documentation_update';
 
-export interface WorkspaceOption {
-  id: string;
-  name: string;
-  slug: string;
-  roleLabel: string;
-  isDemo: true;
-}
-
-export interface ProjectOption {
-  id: string;
-  workspaceId: string;
-  name: string;
-  repository: string;
-  defaultBranch: string;
-  lastCommitRef: string;
-  trackerProject: string;
-  language: string;
-  contextSummary: string;
-  isDemo: true;
-}
-
-export interface IssueTaskOption {
-  id: string;
-  projectId: string;
-  key: string;
-  title: string;
-  type: 'bug' | 'feature' | 'review' | 'docs';
-  statusLabel: string;
-  summary: string;
-  isDemo: true;
-}
-
-export interface AppConnectionSummary {
-  id: Exclude<IntegrationAppId, 'workspace'>;
-  name: string;
-  providerLabel: string;
-  status: IntegrationConnectionStatus;
-  permissionSummary: string;
-  scopes: string[];
-  note: string;
-  isDemo: true;
-}
-
 export interface TaskRecipeDefinition {
   id: RecipeId;
   title: string;
@@ -116,7 +72,6 @@ export interface SourceReference {
   recordId: string;
   refVersion?: string;
   note: string;
-  isDemo: true;
 }
 
 export interface UsageInfo {
@@ -168,7 +123,7 @@ export interface WorkflowStep {
   resultSummary: string;
   resultDetail: string;
   sourceEvidence: SourceReference[];
-  usage?: UsageInfo; // Undefined when unavailable — never fabricate
+  usage?: UsageInfo;
   errorMessage?: string;
   staleReason?: string;
   revision: number;
@@ -179,7 +134,6 @@ export interface WorkflowStep {
   uncertainOutcome?: boolean;
   uncertainReason?: string;
   receipt?: ActionReceipt;
-  isDemo: true;
 }
 
 export interface WorkflowPlan {
@@ -199,30 +153,8 @@ export interface WorkflowPlan {
     capUsd?: number;
     spentUsd?: number;
   };
-  isDemo: true;
 }
 
-export interface NotificationItem {
-  id: string;
-  title: string;
-  detail: string;
-  timestamp: string;
-  read: boolean;
-  kind: 'info' | 'warning' | 'demo';
-}
-
-export interface UserProfile {
-  name: string;
-  handle: string;
-  email: string;
-  initials: string;
-  isDemo: true;
-}
-
-/**
- * Determine strictly valid actions for the current workflow step state.
- * Never allow blindly repeating a completed external write.
- */
 export function getValidStepActions(step: WorkflowStep): StepActionId[] {
   const actions: StepActionId[] = [];
   const hasPrev = step.previousRevisions.length > 0;

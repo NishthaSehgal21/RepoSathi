@@ -133,7 +133,7 @@ export function AppShell({
                   ? '#16a34a'
                   : ollamaOnline === false
                     ? '#d97706'
-                    : '#16a34a',
+                    : '#94a3b8',
             }}
           />
           <span>
@@ -141,14 +141,14 @@ export function AppShell({
               ? 'Local AI online'
               : ollamaOnline === false
                 ? 'Local AI offline'
-                : 'Local AI ready'}
+                : 'Local AI not checked'}
           </span>
         </NavLink>
       </div>
     </div>
   );
 
-  const githubConnected = Boolean(user?.github_connected || repoContext.isLive);
+  const githubConnected = Boolean(user?.github_connected);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden" style={{ backgroundColor: 'var(--rs-bg-canvas)' }}>
@@ -212,7 +212,7 @@ export function AppShell({
                       }}
                       className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
                     >
-                      <span>{repoContext.fullName}</span>
+                      <span>No repositories yet</span>
                       <span className="text-[11px] text-[#2557e5]">Import</span>
                     </button>
                   ) : (
@@ -238,44 +238,47 @@ export function AppShell({
               )}
             </div>
 
-            <span className="hidden h-5 w-px bg-slate-200 sm:block" />
-
-            {/* Branch dropdown */}
-            <div className="relative hidden sm:block">
-              <button
-                type="button"
-                onClick={() => {
-                  setBranchMenuOpen((v) => !v);
-                  setProjectMenuOpen(false);
-                }}
-                className="rs-focus-ring inline-flex h-8 items-center gap-1.5 rounded-lg border bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                style={{ borderColor: '#d5dde9' }}
-              >
-                <GitBranch className="h-3.5 w-3.5 text-slate-500" />
-                <span className="font-mono-code">{repoContext.branch}</span>
-                <ChevronDown className="h-3 w-3 text-slate-400" />
-              </button>
-              {branchMenuOpen && (
-                <div
-                  className="absolute top-full left-0 z-40 mt-1 w-40 rounded-lg border bg-white p-1 shadow-lg"
-                  style={{ borderColor: 'var(--rs-border)' }}
-                >
-                  {repoContext.branches.map((b) => (
-                    <button
-                      key={b}
-                      type="button"
-                      onClick={() => {
-                        onSelectBranch(b);
-                        setBranchMenuOpen(false);
-                      }}
-                      className="flex w-full rounded-md px-2.5 py-1.5 text-left font-mono-code text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+            {/* Branch dropdown (only shown when a repository is active) */}
+            {repoContext.branch && (
+              <>
+                <span className="hidden h-5 w-px bg-slate-200 sm:block" />
+                <div className="relative hidden sm:block">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBranchMenuOpen((v) => !v);
+                      setProjectMenuOpen(false);
+                    }}
+                    className="rs-focus-ring inline-flex h-8 items-center gap-1.5 rounded-lg border bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    style={{ borderColor: '#d5dde9' }}
+                  >
+                    <GitBranch className="h-3.5 w-3.5 text-slate-500" />
+                    <span className="font-mono-code">{repoContext.branch}</span>
+                    <ChevronDown className="h-3 w-3 text-slate-400" />
+                  </button>
+                  {branchMenuOpen && (
+                    <div
+                      className="absolute top-full left-0 z-40 mt-1 w-40 rounded-lg border bg-white p-1 shadow-lg"
+                      style={{ borderColor: 'var(--rs-border)' }}
                     >
-                      {b}
-                    </button>
-                  ))}
+                      {repoContext.branches.map((b) => (
+                        <button
+                          key={b}
+                          type="button"
+                          onClick={() => {
+                            onSelectBranch(b);
+                            setBranchMenuOpen(false);
+                          }}
+                          className="flex w-full rounded-md px-2.5 py-1.5 text-left font-mono-code text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          {b}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
 
             <span className="hidden h-5 w-px bg-slate-200 md:block" />
 

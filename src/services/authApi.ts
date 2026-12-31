@@ -97,6 +97,40 @@ export interface RepoIntelligenceResponse {
   edges: Array<{ source: string; target: string; specifier: string }>;
 }
 
+export interface BackendProjectSnapshot {
+  window_days: number;
+  fetched_at: number | null;
+  full_name: string;
+  default_branch: string;
+  description: string;
+  primary_language: string | null;
+  stars_count: number;
+  forks_count: number;
+  open_issues_count: number;
+  closed_issues_count: number;
+  open_prs_count: number;
+  merged_prs_count: number;
+  closed_prs_count: number;
+  commits_count: number;
+  latest_commit_sha: string | null;
+  recent_commits: Array<{
+    sha: string;
+    message: string;
+    author: string;
+    date: string | null;
+    url: string | null;
+  }>;
+  languages: Record<string, number>;
+  daily_series: Array<{ date: string; commits: number; prs: number; issues: number }>;
+  health: {
+    score: number;
+    has_description: boolean;
+    has_license: boolean;
+    recent_activity: boolean;
+    pushed_at: string | null;
+  };
+}
+
 function assertConfigured(): void {
   if (!isSupabaseConfigured) {
     throw new ApiError(
@@ -413,6 +447,48 @@ export const authApi = {
     return invokeFunction<RepoIntelligenceResponse>('github-intelligence', {
       project_id: projectId,
     });
+  },
+
+  getProjectSnapshot: async (
+    projectId: string
+  ): Promise<BackendProjectSnapshot | null> => {
+    await requireUserId();
+    const { data, error } = await supabase
+      .from('repo_snapshots')
+      .select('window_days, fetched_at, payload')
+      .eq('project_id', projectId)
+      .order('fetched_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error || !data) return null;
+    const p = (data.payload ?? {}) as Partial<BackendProjectSnapshot>;
+    return {
+      window_days: Number(data.window_days ?? 30),
+      fetched_at: toEpochSeconds(data.fetched_at),
+      full_name: String(p.full_name ?? ''),
+      default_branch: String(p.default_branch ?? 'main'),
+      description: String(p.description ?? ''),
+      primary_language: p.primary_language ?? null,
+      stars_count: Number(p.stars_count ?? 0),
+      forks_count: Number(p.forks_count ?? 0),
+      open_issues_count: Number(p.open_issues_count ?? 0),
+      closed_issues_count: Number(p.closed_issues_count ?? 0),
+      open_prs_count: Number(p.open_prs_count ?? 0),
+      merged_prs_count: Number(p.merged_prs_count ?? 0),
+      closed_prs_count: Number(p.closed_prs_count ?? 0),
+      commits_count: Number(p.commits_count ?? 0),
+      latest_commit_sha: p.latest_commit_sha ?? null,
+      recent_commits: Array.isArray(p.recent_commits) ? p.recent_commits : [],
+      languages: (p.languages ?? {}) as Record<string, number>,
+      daily_series: Array.isArray(p.daily_series) ? p.daily_series : [],
+      health: {
+        score: Number(p.health?.score ?? 0),
+        has_description: Boolean(p.health?.has_description),
+        has_license: Boolean(p.health?.has_license),
+        recent_activity: Boolean(p.health?.recent_activity),
+        pushed_at: p.health?.pushed_at ?? null,
+      },
+    };
   },
 
   analytics: async (days: number, projectId?: string): Promise<AnalyticsResponse> => {
