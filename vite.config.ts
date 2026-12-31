@@ -83,7 +83,7 @@ function localOllamaProxyPlugin(): Plugin {
           await new Promise<void>((resolve, reject) => {
             req.on('data', (chunk) => {
               raw += chunk.toString('utf8');
-              if (raw.length > 512_000) reject(new Error('Payload too large'));
+              if (raw.length > 4_500_000) reject(new Error('Payload too large'));
             });
             req.on('end', () => resolve());
             req.on('error', reject);

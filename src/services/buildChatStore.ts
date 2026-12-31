@@ -2,7 +2,7 @@
 // Saves locally in localStorage AND syncs to Supabase Postgres when signed in.
 
 import { isSupabaseConfigured, supabase } from './supabaseClient';
-import type { BuilderProviderId } from './aiProviders';
+import type { BuilderProviderId, ChatImageAttachment } from './aiProviders';
 
 export interface BuildChatMessage {
   id: string;
@@ -11,6 +11,7 @@ export interface BuildChatMessage {
   providerId?: BuilderProviderId | null;
   modelName?: string | null;
   attachedFiles: string[];
+  images?: ChatImageAttachment[];
   createdAt: string;
 }
 
@@ -51,7 +52,12 @@ export function loadLocalConversations(): BuildConversation[] {
 
 export function saveLocalConversations(list: BuildConversation[]): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    // Strip heavy base64 image dataURLs before writing to localStorage so storage quota stays healthy.
+    const slim = list.map((c) => ({
+      ...c,
+      messages: c.messages.map(({ images: _images, ...rest }) => rest),
+    }));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
   } catch {
     // Ignore storage errors
   }
@@ -85,6 +91,7 @@ export function makeMessageObject(opts: {
   providerId?: BuilderProviderId | null;
   modelName?: string | null;
   attachedFiles?: string[];
+  images?: ChatImageAttachment[];
 }): BuildChatMessage {
   return {
     id: makeUuid(),
@@ -93,6 +100,7 @@ export function makeMessageObject(opts: {
     providerId: opts.providerId ?? null,
     modelName: opts.modelName ?? null,
     attachedFiles: opts.attachedFiles ?? [],
+    ...(opts.images && opts.images.length > 0 ? { images: opts.images } : {}),
     createdAt: new Date().toISOString(),
   };
 }

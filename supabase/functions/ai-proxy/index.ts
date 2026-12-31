@@ -14,12 +14,40 @@ const ALLOWED_HOSTS = new Set([
   'api.x.ai',
 ]);
 
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+const MAX_IMAGES_PER_MESSAGE = 4;
+
+type ContentPart =
+  | { type?: string; text?: string }
+  | { type?: string; image_url?: { url?: string } };
+
 interface ProxyRequestBody {
   endpoint?: string;
   apiKey?: string;
   model?: string;
-  messages?: Array<{ role?: string; content?: string }>;
+  messages?: Array<{ role?: string; content?: string | ContentPart[] }>;
   temperature?: number;
+}
+
+function sanitizeContent(raw: string | ContentPart[] | undefined) {
+  if (!Array.isArray(raw)) return String(raw ?? '');
+  const parts: Array<
+    { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
+  > = [];
+  let imageCount = 0;
+  for (const p of raw) {
+    if (!p || typeof p !== 'object') continue;
+    if (p.type === 'text' && 'text' in p) {
+      parts.push({ type: 'text', text: String(p.text ?? '') });
+    } else if (p.type === 'image_url' && 'image_url' in p && imageCount < MAX_IMAGES_PER_MESSAGE) {
+      const url = String(p.image_url?.url ?? '').trim();
+      if (url.length <= 2_200_000 && SAFE_DATA_IMAGE_RE.test(url)) {
+        parts.push({ type: 'image_url', image_url: { url } });
+        imageCount += 1;
+      }
+    }
+  }
+  return parts.length > 0 ? parts : '';
 }
 
 export default {
@@ -84,7 +112,7 @@ export default {
       model,
       messages: messages.map((m) => ({
         role: m.role === 'system' || m.role === 'assistant' ? m.role : 'user',
-        content: String(m.content ?? ''),
+        content: sanitizeContent(m.content),
       })),
     };
     if (typeof body.temperature === 'number' && Number.isFinite(body.temperature)) {

@@ -218,9 +218,21 @@ export function getActiveModelLabel(
   }
 }
 
+export interface ChatImageAttachment {
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+}
+
 export interface ChatTurnInput {
   role: 'user' | 'assistant' | 'system';
   content: string;
+  images?: ChatImageAttachment[];
+}
+
+function extractBase64Data(dataUrl: string): string {
+  const idx = dataUrl.indexOf(',');
+  return idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl;
 }
 
 export interface AttachedFileContext {
@@ -331,11 +343,21 @@ interface OpenAICompatChoice {
   };
 }
 
+interface OpenAICompatMessagePayload {
+  role: 'user' | 'assistant' | 'system';
+  content:
+    | string
+    | Array<
+        | { type: 'text'; text: string }
+        | { type: 'image_url'; image_url: { url: string } }
+      >;
+}
+
 async function sendViaAiProxy(params: {
   endpoint: string;
   apiKey: string;
   model: string;
-  messages: ChatTurnInput[];
+  messages: OpenAICompatMessagePayload[];
   temperature?: number;
 }): Promise<{ choices?: OpenAICompatChoice[] }> {
   const host = getEndpointHostname(params.endpoint);
@@ -398,11 +420,19 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
 
   if (providerId === 'manual_chatbot') {
     const promptText = buildManualPromptText(opts);
+    const lastImages = [...opts.messages].reverse().find((m) => m.images?.length)?.images ?? [];
+    const imgNote =
+      lastImages.length > 0
+        ? `\n\n[Note: attach these images manually in your AI tool: ${lastImages
+            .map((i) => i.name)
+            .join(', ')}]`
+        : '';
     return {
       modelName: 'manual',
       content:
         'Manual mode — copy the prompt below into your preferred AI tool, then paste its answer or code back into the editor or chat:\n\n```text\n' +
         promptText +
+        imgNote +
         '\n```',
     };
   }
@@ -412,6 +442,7 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
     { role: 'system', content: systemPrompt },
     ...messages.filter((m) => m.role !== 'system'),
   ];
+  const hasAnyImages = fullMessages.some((m) => (m.images?.length ?? 0) > 0);
 
   if (providerId === 'local_ollama') {
     if (settings.ollamaEnabled === false) {
@@ -421,12 +452,19 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
     const endpoint = useLocalViteOllamaProxy(settings.ollamaBaseUrl)
       ? '/api/ollama/chat'
       : `${settings.ollamaBaseUrl.replace(/\/+$/, '')}/api/chat`;
+    const ollamaMessages = fullMessages.map((m) => ({
+      role: m.role,
+      content: m.content,
+      ...(m.images && m.images.length > 0
+        ? { images: m.images.map((img) => extractBase64Data(img.dataUrl)) }
+        : {}),
+    }));
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
-        messages: fullMessages,
+        messages: ollamaMessages,
         stream: false,
         ...(typeof settings.temperature === 'number'
           ? { options: { temperature: settings.temperature } }
@@ -440,6 +478,11 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
         detail = j.error || '';
       } catch {
         detail = await res.text().catch(() => '');
+      }
+      if (hasAnyImages && /image|vision|multimodal|not support/i.test(detail)) {
+        throw new Error(
+          `Model "${model}" does not support images. Switch to a vision model (e.g. nvidia/nemotron-3.5-super-vl-120b-a12b, gpt-4o-mini, or gemini-2.5-flash).`
+        );
       }
       throw new Error(
         detail || `Local Ollama HTTP ${res.status}. Make sure Ollama is running and model "${model}" is pulled.`
@@ -470,11 +513,25 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
     }
     const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
     const host = getEndpointHostname(endpoint);
+    const openAiMessages: OpenAICompatMessagePayload[] = fullMessages.map((m) =>
+      m.images && m.images.length > 0
+        ? {
+            role: m.role,
+            content: [
+              { type: 'text', text: m.content || 'Please analyze the attached image.' },
+              ...m.images.map((img) => ({
+                type: 'image_url' as const,
+                image_url: { url: img.dataUrl },
+              })),
+            ],
+          }
+        : { role: m.role, content: m.content }
+    );
     const proxyParams = {
       endpoint,
       apiKey: key,
       model,
-      messages: fullMessages,
+      messages: openAiMessages,
       ...(typeof settings.temperature === 'number' ? { temperature: settings.temperature } : {}),
     };
 
@@ -491,7 +548,7 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
           },
           body: JSON.stringify({
             model,
-            messages: fullMessages,
+            messages: openAiMessages,
             ...(typeof settings.temperature === 'number'
               ? { temperature: settings.temperature }
               : {}),
@@ -530,7 +587,15 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
     .filter((m) => m.role !== 'system')
     .map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }],
+      parts: [
+        { text: m.content || 'Please analyze the attached image.' },
+        ...(m.images ?? []).map((img) => ({
+          inlineData: {
+            mimeType: img.mimeType,
+            data: extractBase64Data(img.dataUrl),
+          },
+        })),
+      ],
     }));
   const res = await fetch(endpoint, {
     method: 'POST',

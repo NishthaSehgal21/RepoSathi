@@ -14,6 +14,7 @@ import {
   FolderOpen,
   GitBranch,
   Globe,
+  ImagePlus,
   Loader2,
   MessageSquare,
   PanelLeft,
@@ -41,6 +42,7 @@ import {
   sendBuilderChat,
   type AttachedFileContext,
   type BuilderProviderId,
+  type ChatImageAttachment,
   type ConfiguredAIModel,
   type LocalAISettings,
 } from '../services/aiProviders';
@@ -123,6 +125,47 @@ function getTrailingAtQuery(text: string): string | null {
 
 function replaceTrailingAtToken(text: string, replacement: string): string {
   return text.replace(/(^|\s)@[^\s@]*$/, `$1${replacement} `);
+}
+
+const MAX_CHAT_IMAGES = 4;
+const MAX_IMAGE_DIM = 1280;
+
+function compressImageFile(file: File): Promise<ChatImageAttachment> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+    reader.onload = () => {
+      const rawUrl = String(reader.result ?? '');
+      const img = new Image();
+      img.onerror = () => reject(new Error(`Unsupported image file: ${file.name}`));
+      img.onload = () => {
+        const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(img.width || 1, img.height || 1));
+        const width = Math.max(1, Math.round((img.width || 1) * scale));
+        const height = Math.max(1, Math.round((img.height || 1) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve({ name: file.name || 'image.png', mimeType: file.type || 'image/png', dataUrl: rawUrl });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const keepPng = file.type === 'image/png' && file.size <= 350_000;
+        const mimeType = keepPng ? 'image/png' : 'image/jpeg';
+        const dataUrl = keepPng
+          ? canvas.toDataURL('image/png')
+          : canvas.toDataURL('image/jpeg', 0.82);
+        resolve({
+          name: file.name || (keepPng ? 'screenshot.png' : 'photo.jpg'),
+          mimeType,
+          dataUrl,
+        });
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 function formatShortTime(iso: string): string {
@@ -228,7 +271,11 @@ export function HomePage({
   const [providerMenuOpen, setProviderMenuOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [attachedPaths, setAttachedPaths] = useState<string[]>([]);
+  const [attachedImages, setAttachedImages] = useState<ChatImageAttachment[]>([]);
+  const [draggingImage, setDraggingImage] = useState(false);
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
 
   // @ mention repo / file picker state (read-only real context attached straight to chat)
   const [mentionedRepos, setMentionedRepos] = useState<MentionedRepo[]>([]);
@@ -760,10 +807,36 @@ export function HomePage({
     return out;
   };
 
+  const handleAddImageFiles = async (files: FileList | File[]) => {
+    const incoming = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    if (incoming.length === 0) {
+      setSendError('Only image files (PNG, JPG, WebP, GIF) can be inserted as photos.');
+      return;
+    }
+    const remaining = MAX_CHAT_IMAGES - attachedImages.length;
+    if (remaining <= 0) {
+      setSendError(`You can attach up to ${MAX_CHAT_IMAGES} images per message.`);
+      return;
+    }
+    setSendError(null);
+    const slice = incoming.slice(0, remaining);
+    try {
+      const processed = await Promise.all(slice.map(compressImageFile));
+      setAttachedImages((prev) => [...prev, ...processed].slice(0, MAX_CHAT_IMAGES));
+      if (incoming.length > remaining) {
+        onToast(`Attached ${remaining} image(s) (max ${MAX_CHAT_IMAGES} per message).`);
+      }
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : 'Could not load image.');
+    }
+  };
+
   const handleSend = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    const text = currentDraft.trim();
-    if (!text || sending) return;
+    const rawText = currentDraft.trim();
+    if ((!rawText && attachedImages.length === 0) || sending) return;
+    const text = rawText || 'Please analyze the attached image.';
+    const imagesToSend = attachedImages;
     setSendError(null);
 
     let targetChat = activeChat;
@@ -785,7 +858,11 @@ export function HomePage({
     const userMsg = makeMessageObject({
       role: 'user',
       content: text,
-      attachedFiles: attachedPaths,
+      attachedFiles: [
+        ...attachedPaths,
+        ...imagesToSend.map((img) => img.name),
+      ],
+      images: imagesToSend,
     });
 
     const convWithUser: BuildConversation = {
@@ -834,7 +911,11 @@ export function HomePage({
         providerId: currentProvider,
         settings: targetModel ? buildModelSettings(targetModel, freshSettings) : freshSettings,
         projectLabel: convWithUser.projectLabel,
-        messages: convWithUser.messages.map((m) => ({ role: m.role, content: m.content })),
+        messages: convWithUser.messages.map((m) => ({
+          role: m.role,
+          content: m.content,
+          images: m.images,
+        })),
         attachedFiles: fileContexts,
         modelOverride: targetModel?.modelId,
       });
@@ -862,6 +943,7 @@ export function HomePage({
         })
       );
       setAttachedPaths([]);
+      setAttachedImages([]);
     } catch (err) {
       setSendError(err instanceof Error ? err.message : 'AI request failed.');
     } finally {
@@ -1344,6 +1426,25 @@ export function HomePage({
                       </div>
 
                       <div className="space-y-3">
+                        {msg.images && msg.images.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {msg.images.map((img, ii) => (
+                              <button
+                                key={`${msg.id}-img-${ii}`}
+                                type="button"
+                                onClick={() => setLightboxSrc(img.dataUrl)}
+                                className="overflow-hidden rounded-lg border border-blue-200/80 bg-white hover:opacity-90 cursor-zoom-in"
+                                title={`Preview ${img.name}`}
+                              >
+                                <img
+                                  src={img.dataUrl}
+                                  alt={img.name}
+                                  className="h-28 max-w-[180px] object-cover"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        )}
                         {splitMessageSegments(msg.content).map((seg, idx) => {
                           if (seg.type === 'text') {
                             const cleaned = seg.text.trim();
@@ -1432,7 +1533,22 @@ export function HomePage({
           <form
             ref={composerFormRef}
             onSubmit={handleSend}
-            className="rs-prompt-card relative mx-auto max-w-[760px] rounded-xl p-2.5"
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes('Files')) {
+                e.preventDefault();
+                setDraggingImage(true);
+              }
+            }}
+            onDragLeave={() => setDraggingImage(false)}
+            onDrop={(e) => {
+              if (!e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+              e.preventDefault();
+              setDraggingImage(false);
+              void handleAddImageFiles(e.dataTransfer.files);
+            }}
+            className={`rs-prompt-card relative mx-auto max-w-[780px] rounded-xl p-2.5 transition-shadow ${
+              draggingImage ? 'ring-2 ring-dashed ring-[#2557e5] bg-[#f5f8ff]' : ''
+            }`}
           >
             {/* @ Repo / File mention popover */}
             {mentionOpen && (
@@ -1620,8 +1736,33 @@ export function HomePage({
 
             {(mentionedRepos.length > 0 ||
               mentionedRepoFiles.length > 0 ||
-              attachedPaths.length > 0) && (
-              <div className="mb-1.5 flex flex-wrap gap-1.5">
+              attachedPaths.length > 0 ||
+              attachedImages.length > 0) && (
+              <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                {attachedImages.map((img, idx) => (
+                  <div
+                    key={`${img.name}-${idx}`}
+                    className="group relative h-[52px] w-[52px] overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+                    title={img.name}
+                  >
+                    <img
+                      src={img.dataUrl}
+                      alt={img.name}
+                      onClick={() => setLightboxSrc(img.dataUrl)}
+                      className="h-full w-full object-cover cursor-zoom-in"
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Remove ${img.name}`}
+                      onClick={() =>
+                        setAttachedImages((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900/75 text-white hover:bg-slate-900 cursor-pointer"
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  </div>
+                ))}
                 {mentionedRepos.map((repo) => (
                   <button
                     key={repo.key}
@@ -1687,6 +1828,17 @@ export function HomePage({
             <textarea
               ref={composerTextareaRef}
               value={currentDraft}
+              onPaste={(e) => {
+                const items = Array.from(e.clipboardData?.items ?? []);
+                const imageFiles = items
+                  .filter((it) => it.type.startsWith('image/'))
+                  .map((it) => it.getAsFile())
+                  .filter((f): f is File => Boolean(f));
+                if (imageFiles.length > 0) {
+                  e.preventDefault();
+                  void handleAddImageFiles(imageFiles);
+                }
+              }}
               onChange={(e) => {
                 const nextVal = e.target.value;
                 setDrafts((prev) => ({ ...prev, [currentDraftKey]: nextVal }));
@@ -1768,6 +1920,31 @@ export function HomePage({
                 >
                   <AtSign className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Repo</span>
+                </button>
+
+                {/* Attach photo / screenshot */}
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      void handleAddImageFiles(e.target.files);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  title="Attach photo or screenshot (or paste with Ctrl+V)"
+                  aria-label="Attach photo"
+                  onClick={() => imageInputRef.current?.click()}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11.5px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <ImagePlus className="h-3.5 w-3.5 text-[#2557e5]" />
+                  <span className="hidden sm:inline">Photo</span>
                 </button>
 
                 {/* Attach local file */}
@@ -1928,7 +2105,7 @@ export function HomePage({
 
               <button
                 type="submit"
-                disabled={sending || !currentDraft.trim()}
+                disabled={sending || (!currentDraft.trim() && attachedImages.length === 0)}
                 aria-label="Send build instruction"
                 className="flex h-8 w-9 shrink-0 items-center justify-center rounded-lg text-white disabled:opacity-45 cursor-pointer"
                 style={{ backgroundColor: 'var(--rs-blue)' }}
@@ -2314,6 +2491,30 @@ export function HomePage({
           )}
         </div>
       </aside>
+
+      {lightboxSrc && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxSrc(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxSrc(null)}
+            aria-label="Close image preview"
+            className="absolute top-4 right-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-slate-900 shadow hover:bg-white cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={lightboxSrc}
+            alt="Full preview"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] max-w-[92vw] rounded-lg object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }
