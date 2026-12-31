@@ -28,6 +28,7 @@ import {
 } from '../services/aiProviders';
 import type { AIModeId } from '../types/domain';
 import { DeepSeekMark, HeroCircuitArt, OllamaMark } from '../components/ui/BrandIcons';
+import { LocalAISetupModal } from '../components/ui/LocalAISetupModal';
 
 interface AIModelsPageProps {
   aiMode: AIModeId;
@@ -243,6 +244,7 @@ export function AIModelsPage({
   const [formError, setFormError] = useState<string | null>(null);
   const [showKey, setShowKey] = useState(false);
   const [showAdvancedUrl, setShowAdvancedUrl] = useState(false);
+  const [setupModalOpen, setSetupModalOpen] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const autoDetectedOnce = useRef(false);
 
@@ -733,6 +735,13 @@ export function AIModelsPage({
                       label="Toggle Local Ollama"
                       onChange={handleToggleOllama}
                     />
+                    <button
+                      type="button"
+                      onClick={() => setSetupModalOpen(true)}
+                      className="inline-flex h-7 items-center rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Setup Local AI
+                    </button>
                   </div>
                 </div>
               )}
@@ -1116,6 +1125,13 @@ export function AIModelsPage({
           </aside>
         </div>
       </div>
+
+      <LocalAISetupModal
+        open={setupModalOpen}
+        onClose={() => setSetupModalOpen(false)}
+        ollamaOnline={ollamaOnline}
+        onOllamaStatus={onOllamaStatus}
+      />
     </div>
   );
 }

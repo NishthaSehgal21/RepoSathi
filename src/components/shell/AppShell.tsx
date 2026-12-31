@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import type { BackendProject } from '../../services/authApi';
 import { GitHubMark } from '../ui/BrandIcons';
+import { LocalAISetupModal } from '../ui/LocalAISetupModal';
 
 export interface ActiveRepoContext {
   projectId: string | null;
@@ -35,6 +36,7 @@ interface AppShellProps {
   onSelectProject: (id: string) => void;
   onSelectBranch: (branch: string) => void;
   ollamaOnline: boolean | null;
+  onOllamaStatus: (online: boolean) => void;
 }
 
 const NAV_ITEMS = [
@@ -51,10 +53,12 @@ export function AppShell({
   onSelectProject,
   onSelectBranch,
   ollamaOnline,
+  onOllamaStatus,
 }: AppShellProps) {
   const { user, logout, theme, toggleTheme } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   const topbarRef = useRef<HTMLDivElement>(null);
@@ -119,33 +123,45 @@ export function AppShell({
         ))}
       </nav>
 
-      {/* Bottom status indicator */}
+      {/* Bottom status indicator + Setup Local AI option */}
       <div className="px-4 py-4 space-y-2">
-        <NavLink
-          to="/ai-models"
-          onClick={() => setMobileOpen(false)}
-          className="flex items-center gap-2 text-[12.5px] font-medium hover:opacity-80"
-          style={{ color: 'var(--rs-text-secondary)' }}
-        >
-          <span
-            className="h-2 w-2 rounded-full"
-            style={{
-              backgroundColor:
-                ollamaOnline === true
-                  ? '#16a34a'
-                  : ollamaOnline === false
-                    ? '#d97706'
-                    : '#94a3b8',
+        <div className="flex items-center justify-between gap-2">
+          <NavLink
+            to="/ai-models"
+            onClick={() => setMobileOpen(false)}
+            className="flex min-w-0 items-center gap-2 text-[12.5px] font-medium hover:opacity-80"
+            style={{ color: 'var(--rs-text-secondary)' }}
+          >
+            <span
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{
+                backgroundColor:
+                  ollamaOnline === true
+                    ? '#16a34a'
+                    : ollamaOnline === false
+                      ? '#d97706'
+                      : '#94a3b8',
+              }}
+            />
+            <span className="truncate">
+              {ollamaOnline === true
+                ? 'Local AI online'
+                : ollamaOnline === false
+                  ? 'Local AI offline'
+                  : 'Local AI'}
+            </span>
+          </NavLink>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              setSetupOpen(true);
             }}
-          />
-          <span>
-            {ollamaOnline === true
-              ? 'Local AI online'
-              : ollamaOnline === false
-                ? 'Local AI offline'
-                : 'Local AI not checked'}
-          </span>
-        </NavLink>
+            className="shrink-0 rounded border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            Setup
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -345,6 +361,13 @@ export function AppShell({
           <Outlet />
         </main>
       </div>
+
+      <LocalAISetupModal
+        open={setupOpen}
+        onClose={() => setSetupOpen(false)}
+        ollamaOnline={ollamaOnline}
+        onOllamaStatus={onOllamaStatus}
+      />
     </div>
   );
 }

@@ -459,18 +459,25 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
         ? { images: m.images.map((img) => extractBase64Data(img.dataUrl)) }
         : {}),
     }));
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        messages: ollamaMessages,
-        stream: false,
-        ...(typeof settings.temperature === 'number'
-          ? { options: { temperature: settings.temperature } }
-          : {}),
-      }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          messages: ollamaMessages,
+          stream: false,
+          ...(typeof settings.temperature === 'number'
+            ? { options: { temperature: settings.temperature } }
+            : {}),
+        }),
+      });
+    } catch {
+      throw new Error(
+        'Local Ollama is not running on this device (127.0.0.1:11434). Click "Setup" next to Local AI in the sidebar (or in AI Models) to install/start it — or add a free Gemini, NVIDIA, or Groq API key instead.'
+      );
+    }
     if (!res.ok) {
       let detail = '';
       try {

@@ -221,6 +221,7 @@ function AppRoutes() {
                   }}
                   onSelectBranch={setBranchOverride}
                   ollamaOnline={ollamaOnline}
+                  onOllamaStatus={setOllamaOnline}
                 />
               }
             >
