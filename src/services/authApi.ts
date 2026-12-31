@@ -504,13 +504,73 @@ export const authApi = {
     return { status: 'deleted' };
   },
 
-  projectIntelligence: async (projectId: string) => {
-    return invokeFunction<RepoIntelligenceResponse>('github-intelligence', {
-      project_id: projectId,
-    });
+  projectIntelligence: async (projectId: string): Promise<RepoIntelligenceResponse> => {
+    try {
+      return await invokeFunction<RepoIntelligenceResponse>('github-intelligence', {
+        project_id: projectId,
+      });
+    } catch (err) {
+      // Fallback for public repos when Supabase's shared egress IP hits GitHub's 60 req/hr limit.
+      const { data: proj } = await supabase
+        .from('projects')
+        .select('full_name, default_branch, visibility')
+        .eq('id', projectId)
+        .maybeSingle();
+      if (!proj || proj.visibility === 'private') throw err;
+      const treeRes = await fetch(
+        `https://api.github.com/repos/${proj.full_name}/git/trees/${encodeURIComponent(
+          proj.default_branch
+        )}?recursive=1`,
+        { headers: { Accept: 'application/vnd.github+json' } }
+      );
+      if (!treeRes.ok) throw err;
+      const rawTree = ((await treeRes.json()) as {
+        tree?: Array<{ path: string; type: string; size?: number }>;
+      }).tree ?? [];
+      const nodes = rawTree.slice(0, 400).map((item) => ({
+        path: item.path,
+        type: item.type === 'tree' ? ('dir' as const) : ('file' as const),
+        size: Number(item.size ?? 0),
+      }));
+      const codeFiles = nodes
+        .filter((n) => n.type === 'file' && /\.(?:ts|tsx|js|jsx|py)$/.test(n.path) && n.size < 40000)
+        .slice(0, 20)
+        .map((n) => n.path);
+      return {
+        full_name: proj.full_name,
+        branch: proj.default_branch,
+        nodes,
+        analyzed_files: codeFiles,
+        imports_by_file: {},
+        edges: [],
+      };
+    }
   },
 
   readProjectFile: async (projectId: string, filePath: string) => {
+    const cleanPath = filePath.replace(/^\/+/, '');
+    // Prefer raw.githubusercontent.com directly for public repos (no 60 req/hr REST limit).
+    const { data: proj } = await supabase
+      .from('projects')
+      .select('full_name, default_branch, visibility')
+      .eq('id', projectId)
+      .maybeSingle();
+    if (proj && proj.visibility !== 'private') {
+      const encoded = cleanPath.split('/').map(encodeURIComponent).join('/');
+      const rawRes = await fetch(
+        `https://raw.githubusercontent.com/${proj.full_name}/${encodeURIComponent(
+          proj.default_branch
+        )}/${encoded}`
+      );
+      if (rawRes.ok) {
+        return {
+          full_name: proj.full_name,
+          branch: proj.default_branch,
+          path: cleanPath,
+          content: (await rawRes.text()).slice(0, 200_000),
+        };
+      }
+    }
     return invokeFunction<{
       full_name: string;
       branch: string;
@@ -518,7 +578,7 @@ export const authApi = {
       content: string;
     }>('github-intelligence', {
       project_id: projectId,
-      path: filePath,
+      path: cleanPath,
     });
   },
 
