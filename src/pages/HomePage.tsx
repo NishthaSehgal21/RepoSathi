@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   Code2,
+  Columns2,
   Copy,
   ExternalLink,
   FileCode2,
@@ -55,6 +56,7 @@ import {
   makeMessageObject,
   saveLocalConversations,
   upsertRemoteConversation,
+  type BuildChatMessage,
   type BuildConversation,
 } from '../services/buildChatStore';
 import {
@@ -125,6 +127,20 @@ function getTrailingAtQuery(text: string): string | null {
 
 function replaceTrailingAtToken(text: string, replacement: string): string {
   return text.replace(/(^|\s)@[^\s@]*$/, `$1${replacement} `);
+}
+
+function parseDualLane(modelName?: string | null): { lane: 1 | 2 | null; label: string } {
+  const raw = (modelName ?? '').trim();
+  if (raw.startsWith('[AI 1] ')) return { lane: 1, label: raw.slice(7) };
+  if (raw.startsWith('[AI 2] ')) return { lane: 2, label: raw.slice(7) };
+  return { lane: null, label: raw };
+}
+
+interface DualModelOption {
+  key: string;
+  label: string;
+  providerId: BuilderProviderId;
+  modelEntry?: ConfiguredAIModel;
 }
 
 const MAX_CHAT_IMAGES = 4;
@@ -276,6 +292,17 @@ export function HomePage({
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+
+  // Dual AI mode: assign different tasks to 2 AIs inside the same chat in parallel
+  const [dualMode, setDualMode] = useState(false);
+  const [dualDraft1, setDualDraft1] = useState('');
+  const [dualDraft2, setDualDraft2] = useState('');
+  const [dualSlot1Key, setDualSlot1Key] = useState<string>('local_ollama');
+  const [dualSlot2Key, setDualSlot2Key] = useState<string>('');
+  const [dualSending1, setDualSending1] = useState(false);
+  const [dualSending2, setDualSending2] = useState(false);
+  const [dualError1, setDualError1] = useState<string | null>(null);
+  const [dualError2, setDualError2] = useState<string | null>(null);
 
   // @ mention repo / file picker state (read-only real context attached straight to chat)
   const [mentionedRepos, setMentionedRepos] = useState<MentionedRepo[]>([]);
@@ -435,6 +462,80 @@ export function HomePage({
       ),
     [configuredModels]
   );
+
+  const dualModelOptions = useMemo<DualModelOption[]>(() => {
+    const opts: DualModelOption[] = [];
+    if (aiSettings.ollamaEnabled !== false) {
+      opts.push({
+        key: 'local_ollama',
+        label: `Local Ollama (${aiSettings.ollamaModel || 'Ollama'})`,
+        providerId: 'local_ollama',
+      });
+    }
+    for (const m of enabledCloudModels) {
+      opts.push({
+        key: `mdl:${m.id}`,
+        label: `${m.displayName} · ${m.modelId}`,
+        providerId: m.providerId,
+        modelEntry: m,
+      });
+    }
+    opts.push({
+      key: 'manual_chatbot',
+      label: 'Manual copy / paste',
+      providerId: 'manual_chatbot',
+    });
+    return opts;
+  }, [aiSettings.ollamaEnabled, aiSettings.ollamaModel, enabledCloudModels]);
+
+  const resolvedSlot1 = useMemo(
+    () => dualModelOptions.find((o) => o.key === dualSlot1Key) ?? dualModelOptions[0],
+    [dualModelOptions, dualSlot1Key]
+  );
+  const resolvedSlot2 = useMemo(
+    () =>
+      dualModelOptions.find((o) => o.key === dualSlot2Key) ??
+      dualModelOptions[1] ??
+      dualModelOptions[0],
+    [dualModelOptions, dualSlot2Key]
+  );
+
+  const resolveFreshDualTarget = (slotKey: string) => {
+    const freshSettings = loadAISettings();
+    const freshModels = loadConfiguredModels();
+    if (slotKey === 'local_ollama') {
+      return {
+        providerId: 'local_ollama' as BuilderProviderId,
+        settings: freshSettings,
+        modelOverride: freshSettings.ollamaModel || undefined,
+        displayLabel: `Local Ollama (${freshSettings.ollamaModel || 'Ollama'})`,
+      };
+    }
+    if (slotKey === 'manual_chatbot') {
+      return {
+        providerId: 'manual_chatbot' as BuilderProviderId,
+        settings: freshSettings,
+        modelOverride: undefined,
+        displayLabel: 'Manual copy / paste',
+      };
+    }
+    const id = slotKey.startsWith('mdl:') ? slotKey.slice(4) : '';
+    const entry = freshModels.find((m) => (m.enabled ?? true) && m.id === id);
+    if (entry) {
+      return {
+        providerId: entry.providerId,
+        settings: buildModelSettings(entry, freshSettings),
+        modelOverride: entry.modelId,
+        displayLabel: `${entry.displayName} · ${entry.modelId}`,
+      };
+    }
+    return {
+      providerId: 'local_ollama' as BuilderProviderId,
+      settings: freshSettings,
+      modelOverride: freshSettings.ollamaModel || undefined,
+      displayLabel: `Local Ollama (${freshSettings.ollamaModel || 'Ollama'})`,
+    };
+  };
   const activeConfiguredModel = useMemo(
     () =>
       enabledCloudModels.find((m) => m.id === selectedModelId) ??
@@ -952,6 +1053,141 @@ export function HomePage({
     }
   };
 
+  const handleDualSend = async (slots: Array<1 | 2>) => {
+    const tasks: Array<{ lane: 1 | 2; text: string; slotKey: string }> = [];
+    for (const lane of slots) {
+      if ((lane === 1 && dualSending1) || (lane === 2 && dualSending2)) continue;
+      const raw = (lane === 1 ? dualDraft1 : dualDraft2).trim();
+      if (!raw && attachedImages.length === 0) continue;
+      tasks.push({
+        lane,
+        text: raw || 'Please analyze the attached image.',
+        slotKey: lane === 1 ? resolvedSlot1.key : resolvedSlot2.key,
+      });
+    }
+    if (tasks.length === 0) return;
+
+    const imagesToSend = attachedImages;
+    setSendError(null);
+    if (tasks.some((t) => t.lane === 1)) setDualError1(null);
+    if (tasks.some((t) => t.lane === 2)) setDualError2(null);
+
+    const targets = tasks.map((t) => ({ ...t, resolved: resolveFreshDualTarget(t.slotKey) }));
+
+    let targetChat = activeChat;
+    if (!targetChat) {
+      targetChat = createConversationObject({
+        projectId: dirName ? null : pendingProjectId,
+        projectLabel: dirName || pendingProjectLabel || 'Local workspace',
+        providerId: targets[0].resolved.providerId,
+        modelName: 'Dual AI',
+        title: tasks[0].text.slice(0, 42) + (tasks[0].text.length > 42 ? '…' : ''),
+      });
+    } else if (targetChat.messages.length === 0 && targetChat.title === 'New build chat') {
+      targetChat = {
+        ...targetChat,
+        title: tasks[0].text.slice(0, 42) + (tasks[0].text.length > 42 ? '…' : ''),
+      };
+    }
+
+    const userMsgs = targets.map((t) =>
+      makeMessageObject({
+        role: 'user',
+        content: t.text,
+        providerId: t.resolved.providerId,
+        modelName: `[AI ${t.lane}] ${t.resolved.displayLabel}`,
+        attachedFiles: [...attachedPaths, ...imagesToSend.map((img) => img.name)],
+        images: imagesToSend,
+      })
+    );
+
+    const convWithUsers: BuildConversation = {
+      ...targetChat,
+      updatedAt: userMsgs[userMsgs.length - 1].createdAt,
+      messages: [...targetChat.messages, ...userMsgs],
+    };
+
+    setConversations((prev) => {
+      const exists = prev.some((c) => c.id === convWithUsers.id);
+      const next = exists
+        ? prev.map((c) => (c.id === convWithUsers.id ? convWithUsers : c))
+        : [convWithUsers, ...prev];
+      return next.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    });
+    setActiveChatId(convWithUsers.id);
+    if (tasks.some((t) => t.lane === 1)) setDualDraft1('');
+    if (tasks.some((t) => t.lane === 2)) setDualDraft2('');
+    setAttachedPaths([]);
+    setAttachedImages([]);
+
+    if (user && backendOnline) {
+      void upsertRemoteConversation(convWithUsers)
+        .then(async () => {
+          for (const um of userMsgs) await insertRemoteMessage(convWithUsers.id, um);
+        })
+        .catch(() => {});
+    }
+
+    if (tasks.some((t) => t.lane === 1)) setDualSending1(true);
+    if (tasks.some((t) => t.lane === 2)) setDualSending2(true);
+
+    const fileContexts = await gatherAttachedFiles();
+    const baseHistory = targetChat.messages.map((m) => ({
+      role: m.role,
+      content: m.content,
+      images: m.images,
+    }));
+
+    await Promise.allSettled(
+      targets.map(async (t, idx) => {
+        try {
+          const reply = await sendBuilderChat({
+            providerId: t.resolved.providerId,
+            settings: t.resolved.settings,
+            projectLabel: convWithUsers.projectLabel,
+            messages: [
+              ...baseHistory,
+              { role: 'user', content: t.text, images: imagesToSend },
+            ],
+            attachedFiles: fileContexts,
+            modelOverride: t.resolved.modelOverride,
+          });
+          const assistantMsg = makeMessageObject({
+            role: 'assistant',
+            content: reply.content,
+            providerId: t.resolved.providerId,
+            modelName: `[AI ${t.lane}] ${reply.modelName}`,
+          });
+          setConversations((prev) =>
+            prev.map((c) => {
+              if (c.id !== convWithUsers.id) return c;
+              const updated: BuildConversation = {
+                ...c,
+                updatedAt: assistantMsg.createdAt,
+                messages: [...c.messages, assistantMsg],
+              };
+              if (user && backendOnline) {
+                void upsertRemoteConversation(updated)
+                  .then(() => insertRemoteMessage(updated.id, assistantMsg))
+                  .catch(() => {});
+              }
+              return updated;
+            })
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : `AI ${t.lane} request failed.`;
+          if (t.lane === 1) setDualError1(msg);
+          else setDualError2(msg);
+          void idx;
+        } finally {
+          if (t.lane === 1) setDualSending1(false);
+          else setDualSending2(false);
+        }
+      })
+    );
+    setLoadingContextLabel(null);
+  };
+
   // Local folder actions
   const handleOpenFolder = async () => {
     setEditorError(null);
@@ -1222,8 +1458,8 @@ export function HomePage({
                     key={conv.id}
                     className="group relative rounded-lg px-2.5 py-2 transition-colors"
                     style={{
-                      backgroundColor: active ? '#e4ecfc' : 'transparent',
-                      border: active ? '1px solid #c2d4fa' : '1px solid transparent',
+                      backgroundColor: active ? 'var(--rs-blue-soft)' : 'transparent',
+                      border: active ? '1px solid #60a5fa66' : '1px solid transparent',
                     }}
                   >
                     {renamingId === conv.id ? (
@@ -1341,20 +1577,46 @@ export function HomePage({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setWorkbenchOpen((v) => !v)}
-            title={workbenchOpen ? 'Hide editor and runner' : 'Show editor and runner'}
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-          >
-            <PanelRight className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Workbench</span>
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setAiSettings(loadAISettings());
+                setConfiguredModels(loadConfiguredModels());
+                setDualMode((v) => !v);
+              }}
+              title="Run 2 different AIs with separate tasks in the same chat"
+              className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium transition-colors cursor-pointer"
+              style={{
+                backgroundColor: dualMode ? 'var(--rs-blue-soft)' : 'var(--rs-bg-surface)',
+                borderColor: dualMode ? '#60a5fa' : 'var(--rs-border)',
+                color: dualMode ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
+              }}
+            >
+              <Columns2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Dual AI</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkbenchOpen((v) => !v)}
+              title={workbenchOpen ? 'Hide editor and runner' : 'Show editor and runner'}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              <PanelRight className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Workbench</span>
+            </button>
+          </div>
         </div>
 
         {/* Message Stream */}
         <div className="rs-dot-grid flex-1 overflow-y-auto px-4 py-6 sm:px-7">
-          <div className="mx-auto max-w-[780px] space-y-5">
+          <div
+            className={`mx-auto space-y-5 ${
+              dualMode || activeChat?.messages.some((m) => parseDualLane(m.modelName).lane !== null)
+                ? 'max-w-[1060px]'
+                : 'max-w-[780px]'
+            }`}
+          >
             {!activeChat || activeChat.messages.length === 0 ? (
               <div className="py-12">
                 <div
@@ -1400,121 +1662,202 @@ export function HomePage({
                 </div>
               </div>
             ) : (
-              activeChat.messages.map((msg) => {
-                const isUser = msg.role === 'user';
-                return (
-                  <div
-                    key={msg.id}
-                    className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
-                  >
+              (() => {
+                const renderBubble = (msg: BuildChatMessage) => {
+                  const isUser = msg.role === 'user';
+                  const { lane, label } = parseDualLane(msg.modelName);
+                  return (
                     <div
-                      className={`min-w-0 rounded-xl ${
-                        isUser
-                          ? 'max-w-[88%] border border-[#c7d9fc] bg-[#e8f0fe] px-4 py-2.5 text-[14px] leading-[1.6] text-slate-900'
-                          : 'w-full border border-slate-200/90 bg-white px-5 py-4 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
-                      }`}
+                      key={msg.id}
+                      className={`flex min-w-0 ${isUser && lane === null ? 'justify-end' : 'justify-start'}`}
                     >
-                      <div className="mb-2 flex flex-wrap items-center gap-2 text-[11.5px] text-slate-500">
-                        <span className="font-semibold text-slate-700">
-                          {isUser ? 'You' : msg.modelName || activeProviderMeta.shortLabel}
-                        </span>
-                        {msg.attachedFiles.length > 0 && (
-                          <span className="font-mono-code text-[10.5px] text-slate-400">
-                            · {msg.attachedFiles.join(', ')}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="space-y-3">
-                        {msg.images && msg.images.length > 0 && (
-                          <div className="flex flex-wrap gap-2">
-                            {msg.images.map((img, ii) => (
-                              <button
-                                key={`${msg.id}-img-${ii}`}
-                                type="button"
-                                onClick={() => setLightboxSrc(img.dataUrl)}
-                                className="overflow-hidden rounded-lg border border-blue-200/80 bg-white hover:opacity-90 cursor-zoom-in"
-                                title={`Preview ${img.name}`}
-                              >
-                                <img
-                                  src={img.dataUrl}
-                                  alt={img.name}
-                                  className="h-28 max-w-[180px] object-cover"
-                                />
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                        {splitMessageSegments(msg.content).map((seg, idx) => {
-                          if (seg.type === 'text') {
-                            const cleaned = seg.text.trim();
-                            if (!cleaned) return null;
-                            return isUser ? (
-                              <div key={idx} className="whitespace-pre-wrap leading-[1.6]">
-                                {cleaned}
-                              </div>
-                            ) : (
-                              <MarkdownText key={idx} content={cleaned} />
-                            );
-                          }
-                          const key = `${msg.id}-${idx}`;
-                          return (
-                            <div
-                              key={key}
-                              className="overflow-hidden rounded-lg border border-slate-200 bg-slate-950 text-slate-100"
+                      <div
+                        className={`min-w-0 rounded-xl ${
+                          isUser
+                            ? `${
+                                lane !== null ? 'w-full' : 'max-w-[88%]'
+                              } border border-[#c7d9fc] bg-[#e8f0fe] px-4 py-2.5 text-[14px] leading-[1.6] text-slate-900`
+                            : 'w-full border border-slate-200/90 bg-white px-5 py-4 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+                        }`}
+                      >
+                        <div className="mb-2 flex flex-wrap items-center gap-2 text-[11.5px] text-slate-500">
+                          {lane !== null && (
+                            <span
+                              className="rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide"
+                              style={
+                                lane === 1
+                                  ? { backgroundColor: 'rgba(37,87,229,0.14)', color: 'var(--rs-blue-ink)' }
+                                  : { backgroundColor: 'rgba(16,185,129,0.16)', color: '#059669' }
+                              }
                             >
-                              <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-1.5 text-[11px]">
-                                <span className="font-mono-code text-slate-400">
-                                  {seg.filePath || seg.language || 'code'}
-                                </span>
-                                <div className="flex items-center gap-1.5">
-                                  {!isUser && (
+                              AI {lane}
+                            </span>
+                          )}
+                          <span className="font-semibold text-slate-700">
+                            {isUser
+                              ? lane !== null
+                                ? `You → ${label}`
+                                : 'You'
+                              : label || activeProviderMeta.shortLabel}
+                          </span>
+                          {msg.attachedFiles.length > 0 && (
+                            <span className="font-mono-code text-[10.5px] text-slate-400">
+                              · {msg.attachedFiles.join(', ')}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="space-y-3">
+                          {msg.images && msg.images.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                              {msg.images.map((img, ii) => (
+                                <button
+                                  key={`${msg.id}-img-${ii}`}
+                                  type="button"
+                                  onClick={() => setLightboxSrc(img.dataUrl)}
+                                  className="overflow-hidden rounded-lg border border-blue-200/80 bg-white hover:opacity-90 cursor-zoom-in"
+                                  title={`Preview ${img.name}`}
+                                >
+                                  <img
+                                    src={img.dataUrl}
+                                    alt={img.name}
+                                    className="h-28 max-w-[180px] object-cover"
+                                  />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {splitMessageSegments(msg.content).map((seg, idx) => {
+                            if (seg.type === 'text') {
+                              const cleaned = seg.text.trim();
+                              if (!cleaned) return null;
+                              return isUser ? (
+                                <div key={idx} className="whitespace-pre-wrap leading-[1.6]">
+                                  {cleaned}
+                                </div>
+                              ) : (
+                                <MarkdownText key={idx} content={cleaned} />
+                              );
+                            }
+                            const key = `${msg.id}-${idx}`;
+                            return (
+                              <div
+                                key={key}
+                                className="overflow-hidden rounded-lg border border-slate-200 bg-slate-950 text-slate-100"
+                              >
+                                <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-1.5 text-[11px]">
+                                  <span className="font-mono-code text-slate-400">
+                                    {seg.filePath || seg.language || 'code'}
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    {!isUser && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleApplyCode(seg.code, seg.filePath)
+                                        }
+                                        className="inline-flex items-center gap-1 rounded bg-[#2557e5] px-2 py-0.5 text-[10.5px] font-medium text-white hover:bg-[#1d4ed8] cursor-pointer"
+                                      >
+                                        <Code2 className="h-3 w-3" />
+                                        Apply{seg.filePath ? ` to ${seg.filePath}` : ''}
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        void handleApplyCode(seg.code, seg.filePath)
-                                      }
-                                      className="inline-flex items-center gap-1 rounded bg-[#2557e5] px-2 py-0.5 text-[10.5px] font-medium text-white hover:bg-[#1d4ed8] cursor-pointer"
+                                      onClick={async () => {
+                                        await navigator.clipboard.writeText(seg.code).catch(() => {});
+                                        setCopiedKey(key);
+                                        window.setTimeout(() => setCopiedKey(null), 1500);
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10.5px] text-slate-200 hover:bg-slate-700 cursor-pointer"
                                     >
-                                      <Code2 className="h-3 w-3" />
-                                      Apply{seg.filePath ? ` to ${seg.filePath}` : ''}
+                                      {copiedKey === key ? (
+                                        <Check className="h-3 w-3 text-emerald-400" />
+                                      ) : (
+                                        <Copy className="h-3 w-3" />
+                                      )}
+                                      {copiedKey === key ? 'Copied' : 'Copy'}
                                     </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      await navigator.clipboard.writeText(seg.code).catch(() => {});
-                                      setCopiedKey(key);
-                                      window.setTimeout(() => setCopiedKey(null), 1500);
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10.5px] text-slate-200 hover:bg-slate-700 cursor-pointer"
-                                  >
-                                    {copiedKey === key ? (
-                                      <Check className="h-3 w-3 text-emerald-400" />
-                                    ) : (
-                                      <Copy className="h-3 w-3" />
-                                    )}
-                                    {copiedKey === key ? 'Copied' : 'Copy'}
-                                  </button>
+                                  </div>
                                 </div>
+                                <pre className="max-h-72 overflow-auto p-3 font-mono-code text-[11.5px] leading-relaxed">
+                                  {seg.code}
+                                </pre>
                               </div>
-                              <pre className="max-h-72 overflow-auto p-3 font-mono-code text-[11.5px] leading-relaxed">
-                                {seg.code}
-                              </pre>
-                            </div>
-                          );
-                        })}
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })
+                  );
+                };
+
+                const nodes: ReactElement[] = [];
+                const msgs = activeChat.messages;
+                let i = 0;
+                while (i < msgs.length) {
+                  const cur = msgs[i];
+                  const next = msgs[i + 1];
+                  const curLane = parseDualLane(cur.modelName).lane;
+                  const nextLane = next ? parseDualLane(next.modelName).lane : null;
+                  if (
+                    next &&
+                    cur.role === next.role &&
+                    curLane !== null &&
+                    nextLane !== null &&
+                    curLane !== nextLane
+                  ) {
+                    const ordered = curLane === 1 ? [cur, next] : [next, cur];
+                    nodes.push(
+                      <div key={`pair-${cur.id}-${next.id}`} className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        {ordered.map((m) => renderBubble(m))}
+                      </div>
+                    );
+                    i += 2;
+                  } else {
+                    nodes.push(renderBubble(cur));
+                    i += 1;
+                  }
+                }
+                return nodes;
+              })()
             )}
 
-            {sending && (
-              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 w-fit">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2557e5]" />
-                {loadingContextLabel ?? `Waiting for ${activeProviderMeta.shortLabel} (${currentModelLabel})...`}
+            {(sending || dualSending1 || dualSending2) && (
+              <div className="flex flex-wrap gap-2">
+                {sending && (
+                  <div className="flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2557e5]" />
+                    {loadingContextLabel ?? `Waiting for ${activeProviderMeta.shortLabel} (${currentModelLabel})...`}
+                  </div>
+                )}
+                {dualSending1 && (
+                  <div className="flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-600">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2557e5]" />
+                    {loadingContextLabel ?? `AI 1 working (${resolvedSlot1.label})...`}
+                  </div>
+                )}
+                {dualSending2 && (
+                  <div className="flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-600">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-500" />
+                    {loadingContextLabel ?? `AI 2 working (${resolvedSlot2.label})...`}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(dualError1 || dualError2) && (
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                {dualError1 && (
+                  <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    <strong>AI 1 error:</strong> {dualError1}
+                  </div>
+                )}
+                {dualError2 && (
+                  <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    <strong>AI 2 error:</strong> {dualError2}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1546,7 +1889,9 @@ export function HomePage({
               setDraggingImage(false);
               void handleAddImageFiles(e.dataTransfer.files);
             }}
-            className={`rs-prompt-card relative mx-auto max-w-[780px] rounded-xl p-2.5 transition-shadow ${
+            className={`rs-prompt-card relative mx-auto rounded-xl p-2.5 transition-shadow ${
+              dualMode ? 'max-w-[1060px]' : 'max-w-[780px]'
+            } ${
               draggingImage ? 'ring-2 ring-dashed ring-[#2557e5] bg-[#f5f8ff]' : ''
             }`}
           >
@@ -1825,6 +2170,135 @@ export function HomePage({
               </div>
             )}
 
+            {dualMode ? (
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {/* AI 1 task box */}
+                <div className="flex flex-col gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold"
+                      style={{ backgroundColor: 'rgba(37,87,229,0.14)', color: 'var(--rs-blue-ink)' }}
+                    >
+                      AI 1
+                    </span>
+                    <select
+                      aria-label="Choose AI 1 model"
+                      value={resolvedSlot1.key}
+                      onFocus={() => {
+                        setAiSettings(loadAISettings());
+                        setConfiguredModels(loadConfiguredModels());
+                      }}
+                      onChange={(e) => setDualSlot1Key(e.target.value)}
+                      className="h-7 min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-800 focus:border-[#2557e5] focus:outline-none"
+                    >
+                      {dualModelOptions.map((o) => (
+                        <option key={o.key} value={o.key}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <textarea
+                    value={dualDraft1}
+                    onPaste={(e) => {
+                      const items = Array.from(e.clipboardData?.items ?? []);
+                      const imgs = items
+                        .filter((it) => it.type.startsWith('image/'))
+                        .map((it) => it.getAsFile())
+                        .filter((f): f is File => Boolean(f));
+                      if (imgs.length > 0) {
+                        e.preventDefault();
+                        void handleAddImageFiles(imgs);
+                      }
+                    }}
+                    onChange={(e) => setDualDraft1(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleDualSend([1]);
+                      }
+                    }}
+                    rows={2}
+                    placeholder="Task for AI 1... (e.g. Write code or fix bug)"
+                    className="w-full resize-none bg-transparent px-1 text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={dualSending1 || (!dualDraft1.trim() && attachedImages.length === 0)}
+                      onClick={() => void handleDualSend([1])}
+                      className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-45 cursor-pointer"
+                    >
+                      {dualSending1 ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                      Send AI 1
+                    </button>
+                  </div>
+                </div>
+
+                {/* AI 2 task box */}
+                <div className="flex flex-col gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold"
+                      style={{ backgroundColor: 'rgba(16,185,129,0.16)', color: '#059669' }}
+                    >
+                      AI 2
+                    </span>
+                    <select
+                      aria-label="Choose AI 2 model"
+                      value={resolvedSlot2.key}
+                      onFocus={() => {
+                        setAiSettings(loadAISettings());
+                        setConfiguredModels(loadConfiguredModels());
+                      }}
+                      onChange={(e) => setDualSlot2Key(e.target.value)}
+                      className="h-7 min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-800 focus:border-[#2557e5] focus:outline-none"
+                    >
+                      {dualModelOptions.map((o) => (
+                        <option key={o.key} value={o.key}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <textarea
+                    value={dualDraft2}
+                    onPaste={(e) => {
+                      const items = Array.from(e.clipboardData?.items ?? []);
+                      const imgs = items
+                        .filter((it) => it.type.startsWith('image/'))
+                        .map((it) => it.getAsFile())
+                        .filter((f): f is File => Boolean(f));
+                      if (imgs.length > 0) {
+                        e.preventDefault();
+                        void handleAddImageFiles(imgs);
+                      }
+                    }}
+                    onChange={(e) => setDualDraft2(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleDualSend([2]);
+                      }
+                    }}
+                    rows={2}
+                    placeholder="Different task for AI 2... (e.g. Write tests or review)"
+                    className="w-full resize-none bg-transparent px-1 text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={dualSending2 || (!dualDraft2.trim() && attachedImages.length === 0)}
+                      onClick={() => void handleDualSend([2])}
+                      className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-45 cursor-pointer"
+                    >
+                      {dualSending2 ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                      Send AI 2
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
             <textarea
               ref={composerTextareaRef}
               value={currentDraft}
@@ -1896,6 +2370,7 @@ export function HomePage({
               placeholder="Describe what to build, edit, or fix... (type @ to mention a repo)"
               className="w-full resize-none bg-transparent px-1 text-[13.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none"
             />
+            )}
 
             <div ref={composerControlsRef} className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
@@ -2007,7 +2482,8 @@ export function HomePage({
                   )}
                 </div>
 
-                {/* Multi-AI Provider Selector */}
+                {/* Multi-AI Provider Selector (hidden in Dual AI mode where each slot has its own picker) */}
+                {!dualMode && (
                 <div className="relative">
                   <button
                     type="button"
@@ -2101,8 +2577,39 @@ export function HomePage({
                     </div>
                   )}
                 </div>
+                )}
               </div>
 
+              {dualMode ? (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!dualDraft1.trim()}
+                    onClick={() => setDualDraft2(dualDraft1)}
+                    title="Copy AI 1 task to AI 2"
+                    className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-45 cursor-pointer"
+                  >
+                    Same task
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      (dualSending1 && dualSending2) ||
+                      (!dualDraft1.trim() && !dualDraft2.trim() && attachedImages.length === 0)
+                    }
+                    onClick={() => void handleDualSend([1, 2])}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12px] font-semibold text-white disabled:opacity-45 cursor-pointer"
+                    style={{ backgroundColor: 'var(--rs-blue)' }}
+                  >
+                    {dualSending1 || dualSending2 ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Columns2 className="h-3.5 w-3.5" />
+                    )}
+                    Send both
+                  </button>
+                </div>
+              ) : (
               <button
                 type="submit"
                 disabled={sending || (!currentDraft.trim() && attachedImages.length === 0)}
@@ -2116,6 +2623,7 @@ export function HomePage({
                   <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
                 )}
               </button>
+              )}
             </div>
           </form>
         </div>
