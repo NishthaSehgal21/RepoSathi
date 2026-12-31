@@ -401,14 +401,51 @@ export const authApi = {
     return { authorize_url: data.url ?? '', state: 'supabase_pkce' };
   },
 
+  syncGithubConnection: async () => {
+    assertConfigured();
+    const { data } = await supabase.auth.getUser();
+    const au = data.user;
+    if (!au) return false;
+    const providers = (au.app_metadata?.providers as string[] | undefined) ?? [];
+    const hasGithub =
+      providers.includes('github') ||
+      au.app_metadata?.provider === 'github' ||
+      Boolean(au.identities?.some((i) => i.provider === 'github'));
+    if (!hasGithub) return false;
+    const ghUser =
+      (au.user_metadata?.user_name as string | undefined) ||
+      (au.user_metadata?.preferred_username as string | undefined) ||
+      null;
+    const ghIdentity = au.identities?.find((i) => i.provider === 'github');
+    const resolvedName =
+      ghUser ||
+      ((ghIdentity?.identity_data as Record<string, unknown> | undefined)?.user_name as string | undefined) ||
+      ((ghIdentity?.identity_data as Record<string, unknown> | undefined)?.preferred_username as string | undefined);
+    if (!resolvedName) return false;
+    await supabase.from('github_connections').upsert(
+      {
+        user_id: au.id,
+        github_user_id: ghIdentity?.id ?? null,
+        github_username: resolvedName,
+        scopes: ['read:user', 'user:email'],
+      },
+      { onConflict: 'user_id' }
+    );
+    await supabase.from('profiles').update({ github_username: resolvedName }).eq('id', au.id);
+    return true;
+  },
+
   githubCallback: async (code: string, _state: string) => {
     assertConfigured();
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (error || !data.session) {
       throw new ApiError(400, error?.message ?? 'GitHub OAuth callback failed.');
     }
+    await authApi.syncGithubConnection();
     const username =
-      (data.user?.user_metadata?.user_name as string | undefined) ?? 'github-user';
+      (data.user?.user_metadata?.user_name as string | undefined) ??
+      (data.user?.user_metadata?.preferred_username as string | undefined) ??
+      'github-user';
     return { access_token: data.session.access_token, github_username: username };
   },
 

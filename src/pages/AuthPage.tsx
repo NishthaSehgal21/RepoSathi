@@ -159,8 +159,9 @@ export function AuthCallbackPage() {
         const { supabase } = await import('../services/supabaseClient');
         const existing = await supabase.auth.getSession();
         if (existing.data.session) {
+          await authApi.syncGithubConnection();
           await refreshSession();
-          navigate('/');
+          navigate('/integrations');
           return;
         }
         const code = searchParams.get('code');
@@ -170,7 +171,7 @@ export function AuthCallbackPage() {
         }
         const res = await authApi.githubCallback(code, 'supabase_pkce');
         await setSessionFromToken(res.access_token);
-        navigate('/');
+        navigate('/integrations');
       } catch (err) {
         setError(err instanceof Error ? err.message : 'OAuth callback failed.');
       }
