@@ -73,6 +73,7 @@ import {
 import type { ActiveRepoContext } from '../components/shell/AppShell';
 import type { ActiveLocalProject } from '../App';
 import { useAuth } from '../context/AuthContext';
+import { MarkdownText } from '../components/ui/MarkdownText';
 
 interface HomePageProps {
   repoContext: ActiveRepoContext;
@@ -177,7 +178,7 @@ export function HomePage({
 
   // Slide panels
   const [chatsOpen, setChatsOpen] = useState(true);
-  const [workbenchOpen, setWorkbenchOpen] = useState(true);
+  const [workbenchOpen, setWorkbenchOpen] = useState(false);
   const [workbenchTab, setWorkbenchTab] = useState<WorkbenchTab>('files');
 
   // AI settings & real added models registry (synced on focus & dropdown open)
@@ -1076,14 +1077,25 @@ export function HomePage({
         <div className="flex w-[264px] flex-1 flex-col min-h-0">
           <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5">
             <span className="text-[12.5px] font-semibold text-slate-900">Build chats</span>
-            <button
-              type="button"
-              onClick={() => handleNewChat()}
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-semibold text-white cursor-pointer"
-              style={{ backgroundColor: 'var(--rs-blue)' }}
-            >
-              <Plus className="h-3.5 w-3.5" /> New
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleNewChat()}
+                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-semibold text-white cursor-pointer"
+                style={{ backgroundColor: 'var(--rs-blue)' }}
+              >
+                <Plus className="h-3.5 w-3.5" /> New
+              </button>
+              <button
+                type="button"
+                onClick={() => setChatsOpen(false)}
+                title="Hide chats panel"
+                aria-label="Hide chats panel"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="space-y-2 border-b border-slate-200 p-2.5">
@@ -1259,8 +1271,8 @@ export function HomePage({
         </div>
 
         {/* Message Stream */}
-        <div className="rs-dot-grid flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-          <div className="mx-auto max-w-[760px] space-y-4">
+        <div className="rs-dot-grid flex-1 overflow-y-auto px-4 py-6 sm:px-7">
+          <div className="mx-auto max-w-[780px] space-y-5">
             {!activeChat || activeChat.messages.length === 0 ? (
               <div className="py-12">
                 <div
@@ -1314,13 +1326,13 @@ export function HomePage({
                     className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
                   >
                     <div
-                      className={`max-w-[92%] rounded-xl px-4 py-3 text-[13.5px] leading-relaxed ${
+                      className={`min-w-0 rounded-xl ${
                         isUser
-                          ? 'bg-[#e8f0fe] text-slate-900 border border-[#c7d9fc]'
-                          : 'bg-white text-slate-800 border border-slate-200'
+                          ? 'max-w-[88%] border border-[#c7d9fc] bg-[#e8f0fe] px-4 py-2.5 text-[14px] leading-[1.6] text-slate-900'
+                          : 'w-full border border-slate-200/90 bg-white px-5 py-4 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
                       }`}
                     >
-                      <div className="mb-1.5 flex items-center gap-2 text-[11px] text-slate-500">
+                      <div className="mb-2 flex flex-wrap items-center gap-2 text-[11.5px] text-slate-500">
                         <span className="font-semibold text-slate-700">
                           {isUser ? 'You' : msg.modelName || activeProviderMeta.shortLabel}
                         </span>
@@ -1331,13 +1343,17 @@ export function HomePage({
                         )}
                       </div>
 
-                      <div className="space-y-2.5">
+                      <div className="space-y-3">
                         {splitMessageSegments(msg.content).map((seg, idx) => {
                           if (seg.type === 'text') {
-                            return (
-                              <div key={idx} className="whitespace-pre-wrap">
-                                {seg.text.trim()}
+                            const cleaned = seg.text.trim();
+                            if (!cleaned) return null;
+                            return isUser ? (
+                              <div key={idx} className="whitespace-pre-wrap leading-[1.6]">
+                                {cleaned}
                               </div>
+                            ) : (
+                              <MarkdownText key={idx} content={cleaned} />
                             );
                           }
                           const key = `${msg.id}-${idx}`;
@@ -1729,8 +1745,8 @@ export function HomePage({
               className="w-full resize-none bg-transparent px-1 text-[13.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none"
             />
 
-            <div ref={composerControlsRef} className="mt-1.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+            <div ref={composerControlsRef} className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                 {/* Mention repo / file button */}
                 <button
                   type="button"
@@ -1914,7 +1930,7 @@ export function HomePage({
                 type="submit"
                 disabled={sending || !currentDraft.trim()}
                 aria-label="Send build instruction"
-                className="flex h-8 w-9 items-center justify-center rounded-lg text-white disabled:opacity-45 cursor-pointer"
+                className="flex h-8 w-9 shrink-0 items-center justify-center rounded-lg text-white disabled:opacity-45 cursor-pointer"
                 style={{ backgroundColor: 'var(--rs-blue)' }}
               >
                 {sending ? (
@@ -1935,30 +1951,42 @@ export function HomePage({
         }`}
       >
         <div className="flex w-[380px] xl:w-[440px] flex-1 flex-col min-h-0">
-          {/* Tabs */}
-          <div className="flex h-11 shrink-0 items-center border-b border-slate-200 px-2 gap-1">
-            {[
-              { id: 'files' as const, label: 'Files', icon: FileCode2 },
-              { id: 'run' as const, label: 'Run', icon: Terminal },
-              { id: 'preview' as const, label: 'Preview', icon: Globe },
-            ].map(({ id, label, icon: Icon }) => {
-              const active = workbenchTab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setWorkbenchTab(id)}
-                  className="inline-flex h-full items-center gap-1.5 border-b-2 px-3 text-[12px] font-medium cursor-pointer"
-                  style={{
-                    borderBottomColor: active ? 'var(--rs-blue)' : 'transparent',
-                    color: active ? 'var(--rs-blue-ink)' : '#475569',
-                  }}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {label}
-                </button>
-              );
-            })}
+          {/* Tabs + Hide button */}
+          <div className="flex h-11 shrink-0 items-center justify-between border-b border-slate-200 px-2">
+            <div className="flex h-full items-center gap-1">
+              {[
+                { id: 'files' as const, label: 'Files', icon: FileCode2 },
+                { id: 'run' as const, label: 'Run', icon: Terminal },
+                { id: 'preview' as const, label: 'Preview', icon: Globe },
+              ].map(({ id, label, icon: Icon }) => {
+                const active = workbenchTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setWorkbenchTab(id)}
+                    className="inline-flex h-full items-center gap-1.5 border-b-2 px-3 text-[12px] font-medium cursor-pointer"
+                    style={{
+                      borderBottomColor: active ? 'var(--rs-blue)' : 'transparent',
+                      color: active ? 'var(--rs-blue-ink)' : '#475569',
+                    }}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => setWorkbenchOpen(false)}
+              title="Hide workbench"
+              aria-label="Hide workbench"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>Hide</span>
+            </button>
           </div>
 
           {workbenchTab === 'files' && (

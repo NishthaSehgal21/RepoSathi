@@ -34,6 +34,7 @@ import {
 } from '../../services/localFolderBridge';
 import { authApi } from '../../services/authApi';
 import type { ActiveLocalProject } from '../../App';
+import { MarkdownText } from '../ui/MarkdownText';
 
 interface ExplorerNode {
   name: string;
@@ -911,9 +912,9 @@ export function ProjectFilesIde({
                   {aiError}
                 </div>
               ) : (
-                <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 font-sans text-[12.5px] leading-relaxed text-slate-800">
-                  {aiAnswer}
-                </pre>
+                <div className="max-h-56 overflow-auto rounded-lg border border-slate-200 bg-white px-4 py-3">
+                  <MarkdownText content={aiAnswer ?? ''} className="text-[13px]" />
+                </div>
               )}
             </div>
           )}
