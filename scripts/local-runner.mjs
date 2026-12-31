@@ -12,6 +12,7 @@ const HOST = '127.0.0.1';
 const PORT = Number(process.env.REPOSATHI_RUNNER_PORT || 4177);
 const ALLOWED_ORIGINS = new Set(
   [
+    'https://reposathi.vercel.app',
     'http://localhost:5173',
     'http://127.0.0.1:5173',
     'http://localhost:4173',
