@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowLeft,
   ArrowRight,
+  AtSign,
   Check,
   ChevronDown,
   Code2,
@@ -10,6 +12,7 @@ import {
   FileCode2,
   FilePlus2,
   FolderOpen,
+  GitBranch,
   Globe,
   Loader2,
   MessageSquare,
@@ -61,7 +64,12 @@ import {
   writeLocalFileText,
   type LocalFileEntry,
 } from '../services/localFolderBridge';
-import type { BackendProject } from '../services/authApi';
+import { authApi, type BackendProject } from '../services/authApi';
+import {
+  loadGithubFileTree,
+  loadGithubRepoContext,
+  loadLocalFolderContext,
+} from '../services/repoContextLoader';
 import type { ActiveRepoContext } from '../components/shell/AppShell';
 import type { ActiveLocalProject } from '../App';
 import { useAuth } from '../context/AuthContext';
@@ -77,6 +85,44 @@ interface HomePageProps {
 }
 
 type WorkbenchTab = 'files' | 'run' | 'preview';
+
+type MentionedRepo =
+  | {
+      kind: 'github';
+      key: string;
+      projectId: string;
+      name: string;
+      fullName: string;
+      status: 'loading' | 'ready' | 'error';
+      loadedCount?: number;
+      totalFiles?: number;
+      error?: string;
+    }
+  | {
+      kind: 'local';
+      key: string;
+      name: string;
+      status: 'loading' | 'ready' | 'error';
+      loadedCount?: number;
+      totalFiles?: number;
+      error?: string;
+    };
+
+interface MentionedGithubFile {
+  projectId: string;
+  repoName: string;
+  fullName: string;
+  path: string;
+}
+
+function getTrailingAtQuery(text: string): string | null {
+  const m = text.match(/(?:^|\s)@([^\s@]*)$/);
+  return m ? m[1] : null;
+}
+
+function replaceTrailingAtToken(text: string, replacement: string): string {
+  return text.replace(/(^|\s)@[^\s@]*$/, `$1${replacement} `);
+}
 
 function formatShortTime(iso: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
@@ -176,13 +222,31 @@ export function HomePage({
     repoContext.projectId
   );
   const [sending, setSending] = useState(false);
+  const [loadingContextLabel, setLoadingContextLabel] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [providerMenuOpen, setProviderMenuOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [attachedPaths, setAttachedPaths] = useState<string[]>([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  // @ mention repo / file picker state (read-only real context attached straight to chat)
+  const [mentionedRepos, setMentionedRepos] = useState<MentionedRepo[]>([]);
+  const [mentionedRepoFiles, setMentionedRepoFiles] = useState<MentionedGithubFile[]>([]);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState('');
+  const [mentionMode, setMentionMode] = useState<'root' | 'files'>('root');
+  const [mentionActiveProject, setMentionActiveProject] = useState<BackendProject | null>(null);
+  const [mentionFileTree, setMentionFileTree] = useState<string[]>([]);
+  const [mentionTreeLoading, setMentionTreeLoading] = useState(false);
+  const [mentionTreeError, setMentionTreeError] = useState<string | null>(null);
+  const [mentionFileFilter, setMentionFileFilter] = useState('');
+  const [mentionHighlightIdx, setMentionHighlightIdx] = useState(0);
+
+  const repoContextCacheRef = useRef<Map<string, AttachedFileContext[]>>(new Map());
+  const repoFileCacheRef = useRef<Map<string, string>>(new Map());
   const composerControlsRef = useRef<HTMLDivElement>(null);
+  const composerFormRef = useRef<HTMLFormElement>(null);
+  const composerTextareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Local Folder Editor (real File System Access API, lifted to App so Projects sees it)
@@ -245,9 +309,13 @@ export function HomePage({
   // Close composer popovers on outside click
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
-      if (composerControlsRef.current && !composerControlsRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (composerControlsRef.current && !composerControlsRef.current.contains(target)) {
         setProviderMenuOpen(false);
         setAttachMenuOpen(false);
+      }
+      if (composerFormRef.current && !composerFormRef.current.contains(target)) {
+        setMentionOpen(false);
       }
     };
     document.addEventListener('mousedown', onDown);
@@ -455,23 +523,239 @@ export function HomePage({
     );
   };
 
+  const closeMentionMenu = () => {
+    setMentionOpen(false);
+    setMentionMode('root');
+    setMentionActiveProject(null);
+    setMentionFileFilter('');
+    setMentionTreeError(null);
+    setMentionHighlightIdx(0);
+  };
+
+  const attachGithubRepoMention = async (p: BackendProject, fromTyping: boolean) => {
+    const key = `gh:${p.id}`;
+    if (fromTyping) {
+      setDrafts((prev) => ({
+        ...prev,
+        [currentDraftKey]: replaceTrailingAtToken(prev[currentDraftKey] ?? '', `@${p.name}`),
+      }));
+    }
+    closeMentionMenu();
+    composerTextareaRef.current?.focus();
+
+    setMentionedRepos((prev) => {
+      if (prev.some((r) => r.key === key)) return prev;
+      return [
+        ...prev,
+        {
+          kind: 'github',
+          key,
+          projectId: p.id,
+          name: p.name,
+          fullName: p.full_name,
+          status: 'loading',
+        },
+      ];
+    });
+
+    if (repoContextCacheRef.current.has(key)) {
+      const cached = repoContextCacheRef.current.get(key) ?? [];
+      setMentionedRepos((prev) =>
+        prev.map((r) =>
+          r.key === key
+            ? { ...r, status: 'ready', loadedCount: Math.max(0, cached.length - 1) }
+            : r
+        )
+      );
+      return;
+    }
+
+    try {
+      const loaded = await loadGithubRepoContext(p.id, p.full_name);
+      repoContextCacheRef.current.set(key, loaded.files);
+      setMentionedRepos((prev) =>
+        prev.map((r) =>
+          r.key === key
+            ? {
+                ...r,
+                status: 'ready',
+                loadedCount: loaded.loadedCount,
+                totalFiles: loaded.totalFiles,
+              }
+            : r
+        )
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load repository files.';
+      setMentionedRepos((prev) =>
+        prev.map((r) => (r.key === key ? { ...r, status: 'error', error: msg } : r))
+      );
+    }
+  };
+
+  const attachLocalFolderMention = async (fromTyping: boolean) => {
+    if (!dirName) return;
+    const key = `local:${dirName}`;
+    if (fromTyping) {
+      setDrafts((prev) => ({
+        ...prev,
+        [currentDraftKey]: replaceTrailingAtToken(prev[currentDraftKey] ?? '', `@${dirName}`),
+      }));
+    }
+    closeMentionMenu();
+    composerTextareaRef.current?.focus();
+
+    setMentionedRepos((prev) => {
+      if (prev.some((r) => r.key === key)) return prev;
+      return [...prev, { kind: 'local', key, name: dirName, status: 'loading' }];
+    });
+
+    try {
+      const loaded = await loadLocalFolderContext(dirName, dirEntries);
+      repoContextCacheRef.current.set(key, loaded.files);
+      setMentionedRepos((prev) =>
+        prev.map((r) =>
+          r.key === key
+            ? {
+                ...r,
+                status: 'ready',
+                loadedCount: loaded.loadedCount,
+                totalFiles: loaded.totalFiles,
+              }
+            : r
+        )
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to read local folder.';
+      setMentionedRepos((prev) =>
+        prev.map((r) => (r.key === key ? { ...r, status: 'error', error: msg } : r))
+      );
+    }
+  };
+
+  const openMentionFilesForProject = async (p: BackendProject) => {
+    setMentionMode('files');
+    setMentionActiveProject(p);
+    setMentionFileFilter('');
+    setMentionFileTree([]);
+    setMentionTreeError(null);
+    setMentionTreeLoading(true);
+    try {
+      const tree = await loadGithubFileTree(p.id);
+      setMentionFileTree(tree);
+    } catch (err) {
+      setMentionTreeError(err instanceof Error ? err.message : 'Could not load file tree.');
+    } finally {
+      setMentionTreeLoading(false);
+    }
+  };
+
+  const toggleMentionGithubFile = (p: BackendProject, filePath: string) => {
+    setMentionedRepoFiles((prev) => {
+      const exists = prev.some((f) => f.projectId === p.id && f.path === filePath);
+      if (exists) {
+        return prev.filter((f) => !(f.projectId === p.id && f.path === filePath));
+      }
+      return [
+        ...prev,
+        { projectId: p.id, repoName: p.name, fullName: p.full_name, path: filePath },
+      ];
+    });
+  };
+
+  const filteredMentionOptions = useMemo(() => {
+    const q = mentionQuery.trim().toLowerCase();
+    const items: Array<
+      | { kind: 'local'; name: string }
+      | { kind: 'github'; project: BackendProject }
+    > = [];
+    if (dirName && (!q || dirName.toLowerCase().includes(q) || 'local'.includes(q))) {
+      items.push({ kind: 'local', name: dirName });
+    }
+    for (const p of projects) {
+      if (
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.full_name.toLowerCase().includes(q)
+      ) {
+        items.push({ kind: 'github', project: p });
+      }
+    }
+    return items;
+  }, [dirName, projects, mentionQuery]);
+
   const gatherAttachedFiles = async (): Promise<AttachedFileContext[]> => {
     const out: AttachedFileContext[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (item: AttachedFileContext) => {
+      if (seen.has(item.path)) return;
+      seen.add(item.path);
+      out.push(item);
+    };
+
+    // 1. Mentioned full repos (tree + key source files)
+    for (const repo of mentionedRepos) {
+      const cached = repoContextCacheRef.current.get(repo.key);
+      if (cached) {
+        cached.forEach(pushUnique);
+        continue;
+      }
+      if (repo.kind === 'github') {
+        setLoadingContextLabel(`Reading @${repo.name} files...`);
+        try {
+          const loaded = await loadGithubRepoContext(repo.projectId, repo.fullName);
+          repoContextCacheRef.current.set(repo.key, loaded.files);
+          loaded.files.forEach(pushUnique);
+        } catch {
+          // Skip failed repo context cleanly
+        }
+      } else if (repo.kind === 'local' && dirName) {
+        setLoadingContextLabel(`Reading @${repo.name} folder...`);
+        try {
+          const loaded = await loadLocalFolderContext(dirName, dirEntries);
+          repoContextCacheRef.current.set(repo.key, loaded.files);
+          loaded.files.forEach(pushUnique);
+        } catch {
+          // Skip failed local folder
+        }
+      }
+    }
+
+    // 2. Mentioned specific GitHub repo files
+    for (const mf of mentionedRepoFiles) {
+      const cacheKey = `${mf.projectId}:${mf.path}`;
+      let content = repoFileCacheRef.current.get(cacheKey);
+      if (content === undefined) {
+        setLoadingContextLabel(`Reading @${mf.repoName}/${mf.path}...`);
+        try {
+          const fileRes = await authApi.readProjectFile(mf.projectId, mf.path);
+          content = fileRes.content;
+          repoFileCacheRef.current.set(cacheKey, content);
+        } catch {
+          continue;
+        }
+      }
+      pushUnique({ path: `${mf.fullName}/${mf.path}`, content });
+    }
+
+    // 3. Local attached files from paperclip
     for (const p of attachedPaths) {
       if (p === openFilePath && openFileHandle) {
-        out.push({ path: p, content: editorText });
+        pushUnique({ path: p, content: editorText });
         continue;
       }
       const entry = dirEntries.find((e) => e.kind === 'file' && e.path === p);
       if (entry && entry.kind === 'file') {
         try {
           const text = await readLocalFileText(entry.handle as FileSystemFileHandle);
-          out.push({ path: p, content: text });
+          pushUnique({ path: p, content: text });
         } catch {
           // Skip unreadable file
         }
       }
     }
+
+    setLoadingContextLabel(null);
     return out;
   };
 
@@ -580,6 +864,7 @@ export function HomePage({
     } catch (err) {
       setSendError(err instanceof Error ? err.message : 'AI request failed.');
     } finally {
+      setLoadingContextLabel(null);
       setSending(false);
     }
   };
@@ -1112,7 +1397,7 @@ export function HomePage({
             {sending && (
               <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 w-fit">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2557e5]" />
-                Waiting for {activeProviderMeta.shortLabel} ({currentModelLabel})...
+                {loadingContextLabel ?? `Waiting for ${activeProviderMeta.shortLabel} (${currentModelLabel})...`}
               </div>
             )}
 
@@ -1128,9 +1413,248 @@ export function HomePage({
 
         {/* Composer */}
         <div className="shrink-0 border-t border-slate-200 bg-white p-3">
-          <form onSubmit={handleSend} className="rs-prompt-card mx-auto max-w-[760px] rounded-xl p-2.5">
-            {attachedPaths.length > 0 && (
+          <form
+            ref={composerFormRef}
+            onSubmit={handleSend}
+            className="rs-prompt-card relative mx-auto max-w-[760px] rounded-xl p-2.5"
+          >
+            {/* @ Repo / File mention popover */}
+            {mentionOpen && (
+              <div className="absolute right-0 bottom-full left-0 z-40 mb-2 max-w-[440px] rounded-xl border border-slate-200 bg-white shadow-xl">
+                {mentionMode === 'root' ? (
+                  <div className="p-1.5">
+                    <div className="flex items-center justify-between px-2 py-1">
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        Mention a repo or folder
+                      </span>
+                      <button
+                        type="button"
+                        onClick={closeMentionMenu}
+                        className="rounded p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        aria-label="Close mention menu"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="relative mb-1 px-1">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={mentionQuery}
+                        onChange={(e) => {
+                          setMentionQuery(e.target.value);
+                          setMentionHighlightIdx(0);
+                        }}
+                        placeholder="Filter repos..."
+                        className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pr-2 pl-8 text-[12px] text-slate-900 placeholder:text-slate-400 focus:border-[#2557e5] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    {filteredMentionOptions.length === 0 ? (
+                      <div className="px-2.5 py-3 text-xs text-slate-500">
+                        {projects.length === 0 && !dirName ? (
+                          <Link
+                            to="/projects"
+                            className="font-semibold text-[#2557e5] hover:underline"
+                          >
+                            Connect a repository in Projects →
+                          </Link>
+                        ) : (
+                          'No matching repos.'
+                        )}
+                      </div>
+                    ) : (
+                      <div className="max-h-60 overflow-y-auto">
+                        {filteredMentionOptions.map((opt, idx) => {
+                          const highlighted = idx === mentionHighlightIdx;
+                          if (opt.kind === 'local') {
+                            return (
+                              <button
+                                key={`local:${opt.name}`}
+                                type="button"
+                                onMouseEnter={() => setMentionHighlightIdx(idx)}
+                                onClick={() => void attachLocalFolderMention(getTrailingAtQuery(currentDraft) !== null)}
+                                className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left cursor-pointer"
+                                style={{ backgroundColor: highlighted ? '#ebf1fd' : 'transparent' }}
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <FolderOpen className="h-4 w-4 shrink-0 text-[#2557e5]" />
+                                  <div className="min-w-0">
+                                    <div className="truncate text-xs font-semibold text-slate-900">
+                                      @{opt.name}
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500">
+                                      Local folder · tree + key files
+                                    </div>
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          }
+                          const p = opt.project;
+                          return (
+                            <div
+                              key={p.id}
+                              onMouseEnter={() => setMentionHighlightIdx(idx)}
+                              className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5"
+                              style={{ backgroundColor: highlighted ? '#ebf1fd' : 'transparent' }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void attachGithubRepoMention(p, getTrailingAtQuery(currentDraft) !== null)
+                                }
+                                className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+                              >
+                                <GitBranch className="h-4 w-4 shrink-0 text-slate-600" />
+                                <div className="min-w-0">
+                                  <div className="truncate text-xs font-semibold text-slate-900">
+                                    @{p.name}
+                                  </div>
+                                  <div className="truncate text-[10.5px] text-slate-500">
+                                    {p.full_name}
+                                    {p.language ? ` · ${p.language}` : ''}
+                                  </div>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void openMentionFilesForProject(p)}
+                                className="shrink-0 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              >
+                                Files →
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-1.5">
+                    <div className="flex items-center justify-between px-2 py-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMentionMode('root');
+                          setMentionActiveProject(null);
+                          setMentionFileFilter('');
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1e4fd6] hover:underline cursor-pointer"
+                      >
+                        <ArrowLeft className="h-3 w-3" /> Back · @{mentionActiveProject?.name}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={closeMentionMenu}
+                        className="rounded p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        aria-label="Close file picker"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="relative mb-1 px-1">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        autoFocus
+                        value={mentionFileFilter}
+                        onChange={(e) => setMentionFileFilter(e.target.value)}
+                        placeholder="Search files in repo..."
+                        className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pr-2 pl-8 font-mono-code text-[11.5px] text-slate-900 placeholder:text-slate-400 focus:border-[#2557e5] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    {mentionTreeLoading ? (
+                      <div className="flex items-center gap-2 px-3 py-4 text-xs text-slate-500">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2557e5]" /> Loading files...
+                      </div>
+                    ) : mentionTreeError ? (
+                      <div className="px-3 py-3 text-xs text-red-600">{mentionTreeError}</div>
+                    ) : (
+                      <div className="max-h-56 overflow-y-auto">
+                        {mentionActiveProject &&
+                          mentionFileTree
+                            .filter((fp) =>
+                              !mentionFileFilter.trim()
+                                ? true
+                                : fp.toLowerCase().includes(mentionFileFilter.trim().toLowerCase())
+                            )
+                            .slice(0, 80)
+                            .map((fp) => {
+                              const checked = mentionedRepoFiles.some(
+                                (f) => f.projectId === mentionActiveProject.id && f.path === fp
+                              );
+                              return (
+                                <button
+                                  key={fp}
+                                  type="button"
+                                  onClick={() => toggleMentionGithubFile(mentionActiveProject, fp)}
+                                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 font-mono-code text-[11px] text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                >
+                                  <span className="truncate">{fp}</span>
+                                  {checked && <Check className="h-3.5 w-3.5 shrink-0 text-[#2557e5]" />}
+                                </button>
+                              );
+                            })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(mentionedRepos.length > 0 ||
+              mentionedRepoFiles.length > 0 ||
+              attachedPaths.length > 0) && (
               <div className="mb-1.5 flex flex-wrap gap-1.5">
+                {mentionedRepos.map((repo) => (
+                  <button
+                    key={repo.key}
+                    type="button"
+                    title={repo.error || `Attached ${repo.kind === 'github' ? repo.fullName : repo.name} context — click to remove`}
+                    onClick={() =>
+                      setMentionedRepos((prev) => prev.filter((r) => r.key !== repo.key))
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                      repo.status === 'error'
+                        ? 'border-red-200 bg-red-50 text-red-700'
+                        : 'border-[#c7dafc] bg-[#eef4ff] text-[#1e4fd6] hover:bg-[#e1ecff]'
+                    }`}
+                  >
+                    {repo.status === 'loading' ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : repo.kind === 'local' ? (
+                      <FolderOpen className="h-3 w-3" />
+                    ) : (
+                      <GitBranch className="h-3 w-3" />
+                    )}
+                    <span>@{repo.name}</span>
+                    {repo.status === 'ready' && typeof repo.loadedCount === 'number' && (
+                      <span className="text-[10px] opacity-75">· {repo.loadedCount} files</span>
+                    )}
+                    {repo.status === 'error' && (
+                      <span className="text-[10px]">· failed</span>
+                    )}
+                    <X className="h-3 w-3 opacity-70" />
+                  </button>
+                ))}
+                {mentionedRepoFiles.map((mf) => (
+                  <button
+                    key={`${mf.projectId}:${mf.path}`}
+                    type="button"
+                    onClick={() =>
+                      setMentionedRepoFiles((prev) =>
+                        prev.filter((f) => !(f.projectId === mf.projectId && f.path === mf.path))
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-[#c7dafc] bg-[#f5f8ff] px-2 py-0.5 font-mono-code text-[10.5px] text-[#1e4fd6] hover:bg-[#e8f0ff] cursor-pointer"
+                  >
+                    <FileCode2 className="h-3 w-3 shrink-0" />
+                    <span className="max-w-[220px] truncate">
+                      @{mf.repoName}/{mf.path}
+                    </span>
+                    <X className="h-3 w-3 opacity-70" />
+                  </button>
+                ))}
                 {attachedPaths.map((p) => (
                   <button
                     key={p}
@@ -1145,23 +1669,91 @@ export function HomePage({
             )}
 
             <textarea
+              ref={composerTextareaRef}
               value={currentDraft}
-              onChange={(e) =>
-                setDrafts((prev) => ({ ...prev, [currentDraftKey]: e.target.value }))
-              }
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setDrafts((prev) => ({ ...prev, [currentDraftKey]: nextVal }));
+                const atQ = getTrailingAtQuery(nextVal);
+                if (atQ !== null) {
+                  setMentionQuery(atQ);
+                  setMentionMode('root');
+                  setMentionOpen(true);
+                  setMentionHighlightIdx(0);
+                  setAttachMenuOpen(false);
+                  setProviderMenuOpen(false);
+                } else if (mentionOpen && mentionMode === 'root') {
+                  closeMentionMenu();
+                }
+              }}
               onKeyDown={(e) => {
+                if (mentionOpen && mentionMode === 'root' && filteredMentionOptions.length > 0) {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setMentionHighlightIdx((i) => (i + 1) % filteredMentionOptions.length);
+                    return;
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setMentionHighlightIdx(
+                      (i) => (i - 1 + filteredMentionOptions.length) % filteredMentionOptions.length
+                    );
+                    return;
+                  }
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    const picked = filteredMentionOptions[mentionHighlightIdx] ?? filteredMentionOptions[0];
+                    if (picked.kind === 'local') {
+                      void attachLocalFolderMention(getTrailingAtQuery(currentDraft) !== null);
+                    } else {
+                      void attachGithubRepoMention(
+                        picked.project,
+                        getTrailingAtQuery(currentDraft) !== null
+                      );
+                    }
+                    return;
+                  }
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    closeMentionMenu();
+                    return;
+                  }
+                }
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   void handleSend();
                 }
               }}
               rows={2}
-              placeholder="Describe what to build, edit, or fix..."
+              placeholder="Describe what to build, edit, or fix... (type @ to mention a repo)"
               className="w-full resize-none bg-transparent px-1 text-[13.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none"
             />
 
             <div ref={composerControlsRef} className="mt-1.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                {/* Mention repo / file button */}
+                <button
+                  type="button"
+                  title="Mention a GitHub repo or folder (@)"
+                  aria-label="Mention repository"
+                  onClick={() => {
+                    setMentionMode('root');
+                    setMentionQuery('');
+                    setMentionHighlightIdx(0);
+                    setMentionOpen((v) => !v);
+                    setAttachMenuOpen(false);
+                    setProviderMenuOpen(false);
+                  }}
+                  className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                    mentionOpen
+                      ? 'border-[#93b4f7] bg-[#ebf1fd] text-[#1e4fd6]'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <AtSign className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Repo</span>
+                </button>
+
                 {/* Attach local file */}
                 <div className="relative">
                   <button
