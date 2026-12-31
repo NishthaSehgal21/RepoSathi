@@ -20,7 +20,8 @@ function ghHeaders(raw = false): Record<string, string> {
 export default {
   fetch: withSupabase({ auth: 'user' }, async (req, ctx) => {
     if (req.method !== 'POST') return Response.json({ error: 'Method not allowed.' }, { status: 405 });
-    if (!ctx.userClaims?.sub) return Response.json({ error: 'Authentication required.' }, { status: 401 });
+    const userId = ctx.userClaims?.id ?? ctx.jwtClaims?.sub;
+    if (!userId) return Response.json({ error: 'Authentication required.' }, { status: 401 });
 
     let body: { project_id?: string };
     try {

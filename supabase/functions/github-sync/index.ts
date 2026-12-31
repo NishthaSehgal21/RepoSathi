@@ -172,7 +172,7 @@ export default {
     if (req.method !== 'POST') {
       return Response.json({ error: 'Method not allowed.' }, { status: 405 });
     }
-    const userId = ctx.userClaims?.sub;
+    const userId = ctx.userClaims?.id ?? ctx.jwtClaims?.sub;
     if (!userId) {
       return Response.json({ error: 'Authentication required.' }, { status: 401 });
     }
