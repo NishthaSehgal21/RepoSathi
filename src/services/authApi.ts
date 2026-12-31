@@ -5,6 +5,8 @@
 import {
   isSupabaseConfigured,
   supabase,
+  SUPABASE_PUBLISHABLE_KEY,
+  SUPABASE_URL,
 } from './supabaseClient';
 import type { WorkflowPlan, WorkflowStep } from '../types/domain';
 
@@ -366,11 +368,33 @@ export const authApi = {
 
   githubStart: async () => {
     assertConfigured();
+    // Pre-check Supabase Auth settings so users see a clear message instead of
+    // landing on a raw 400 JSON screen when the GitHub provider is disabled.
+    try {
+      const settingsRes = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
+      });
+      if (settingsRes.ok) {
+        const settingsJson = (await settingsRes.json()) as {
+          external?: { github?: boolean };
+        };
+        if (settingsJson?.external?.github === false) {
+          throw new ApiError(
+            400,
+            'GitHub provider is not enabled in Supabase yet. Go to Supabase Dashboard → Authentication → Providers → GitHub, toggle it ON, and paste your GitHub OAuth Client ID and Client Secret.'
+          );
+        }
+      }
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+    }
+
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'github',
       options: {
         redirectTo: `${window.location.origin}/auth/callback`,
         scopes: 'read:user user:email',
+        skipBrowserRedirect: true,
       },
     });
     if (error) throw new ApiError(400, error.message);

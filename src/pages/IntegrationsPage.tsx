@@ -13,6 +13,7 @@ export function IntegrationsPage({ onToast }: IntegrationsPageProps) {
   const [ghConnected, setGhConnected] = useState(false);
   const [ghHandle, setGhHandle] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!user || !backendOnline) {
@@ -36,11 +37,15 @@ export function IntegrationsPage({ onToast }: IntegrationsPageProps) {
 
   const handleConnect = async () => {
     setBusy(true);
+    setError(null);
     try {
       const res = await authApi.githubStart();
       if (res.authorize_url) window.location.href = res.authorize_url;
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Enable GitHub provider in Supabase Auth.');
+      const msg =
+        err instanceof Error ? err.message : 'Enable GitHub provider in Supabase Auth.';
+      setError(msg);
+      onToast(msg);
     } finally {
       setBusy(false);
     }
@@ -76,6 +81,11 @@ export function IntegrationsPage({ onToast }: IntegrationsPageProps) {
         </header>
 
         <div className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
+          {error && (
+            <div role="alert" className="bg-red-50 px-5 py-3 text-xs text-red-700">
+              {error}
+            </div>
+          )}
           {/* GitHub */}
           <div className="flex flex-wrap items-center justify-between gap-4 p-5">
             <div className="flex items-start gap-3.5">
