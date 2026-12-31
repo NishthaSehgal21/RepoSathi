@@ -667,7 +667,7 @@ export function ProjectFilesIde({
                     key={tab}
                     className="group relative flex h-full shrink-0 items-center gap-2 border-r border-slate-200/80 px-3 text-[12px]"
                     style={{
-                      backgroundColor: active ? '#ffffff' : 'transparent',
+                      backgroundColor: active ? 'var(--rs-bg-surface)' : 'transparent',
                       borderTop: active ? '2px solid #2557e5' : '2px solid transparent',
                       color: active ? '#0f172a' : '#475569',
                       fontWeight: active ? 600 : 400,

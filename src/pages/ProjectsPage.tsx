@@ -858,7 +858,7 @@ export function ProjectsPage({
                       }}
                       className="rs-focus-ring flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-left transition-colors cursor-pointer"
                       style={{
-                        backgroundColor: active ? '#ebf1fd' : 'transparent',
+                        backgroundColor: active ? 'var(--rs-blue-soft)' : 'transparent',
                         border: active ? '1px solid #c2d4fa' : '1px solid transparent',
                       }}
                     >

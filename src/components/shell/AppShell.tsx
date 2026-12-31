@@ -8,7 +8,9 @@ import {
   Home,
   Layers,
   Menu,
+  Moon,
   Plug,
+  Sun,
   Workflow,
   X,
 } from 'lucide-react';
@@ -50,7 +52,7 @@ export function AppShell({
   onSelectBranch,
   ollamaOnline,
 }: AppShellProps) {
-  const { user, logout } = useAuth();
+  const { user, logout, theme, toggleTheme } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
@@ -107,7 +109,7 @@ export function AppShell({
             className="rs-focus-ring flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] transition-colors"
             style={({ isActive }) => ({
               backgroundColor: isActive ? 'var(--rs-bg-active-nav)' : 'transparent',
-              color: isActive ? 'var(--rs-blue-ink)' : '#1e293b',
+              color: isActive ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
               fontWeight: isActive ? 600 : 500,
             })}
           >
@@ -123,7 +125,7 @@ export function AppShell({
           to="/ai-models"
           onClick={() => setMobileOpen(false)}
           className="flex items-center gap-2 text-[12.5px] font-medium hover:opacity-80"
-          style={{ color: '#334155' }}
+          style={{ color: 'var(--rs-text-secondary)' }}
         >
           <span
             className="h-2 w-2 rounded-full"
@@ -296,7 +298,7 @@ export function AppShell({
             </NavLink>
           </div>
 
-          {/* Quiet right auth action */}
+          {/* Right user info + Theme toggle + Sign out */}
           <div className="flex shrink-0 items-center gap-2">
             {user ? (
               <div className="flex items-center gap-2 text-xs">
@@ -305,8 +307,25 @@ export function AppShell({
                 </span>
                 <button
                   type="button"
-                  onClick={() => void logout()}
-                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  onClick={toggleTheme}
+                  title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                  aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  {theme === 'dark' ? (
+                    <Sun className="h-3.5 w-3.5 text-amber-400" />
+                  ) : (
+                    <Moon className="h-3.5 w-3.5 text-slate-600" />
+                  )}
+                  <span className="hidden sm:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await logout();
+                    navigate('/login', { replace: true });
+                  }}
+                  className="h-7 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Sign out
                 </button>

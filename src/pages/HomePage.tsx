@@ -1606,7 +1606,7 @@ export function HomePage({
                                 onMouseEnter={() => setMentionHighlightIdx(idx)}
                                 onClick={() => void attachLocalFolderMention(getTrailingAtQuery(currentDraft) !== null)}
                                 className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left cursor-pointer"
-                                style={{ backgroundColor: highlighted ? '#ebf1fd' : 'transparent' }}
+                                style={{ backgroundColor: highlighted ? 'var(--rs-blue-soft)' : 'transparent' }}
                               >
                                 <div className="flex min-w-0 items-center gap-2">
                                   <FolderOpen className="h-4 w-4 shrink-0 text-[#2557e5]" />
@@ -1628,7 +1628,7 @@ export function HomePage({
                               key={p.id}
                               onMouseEnter={() => setMentionHighlightIdx(idx)}
                               className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5"
-                              style={{ backgroundColor: highlighted ? '#ebf1fd' : 'transparent' }}
+                              style={{ backgroundColor: highlighted ? 'var(--rs-blue-soft)' : 'transparent' }}
                             >
                               <button
                                 type="button"

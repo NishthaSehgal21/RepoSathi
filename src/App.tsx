@@ -43,7 +43,7 @@ const AuthCallbackPage = lazy(() =>
 );
 
 function AppRoutes() {
-  const { user, backendOnline } = useAuth();
+  const { user, loading, backendOnline } = useAuth();
   const [projects, setProjects] = useState<BackendProject[]>([]);
   const [localProject, setLocalProject] = useState<ActiveLocalProject | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
@@ -170,91 +170,114 @@ function AppRoutes() {
           isLive: false,
         };
 
+  if (loading) {
+    return (
+      <div
+        className="flex h-screen items-center justify-center text-xs text-slate-500"
+        style={{ backgroundColor: 'var(--rs-bg-canvas)' }}
+      >
+        Loading...
+      </div>
+    );
+  }
+
   return (
     <>
       <Suspense
         fallback={
-          <div className="flex h-screen items-center justify-center text-xs text-slate-500">
+          <div
+            className="flex h-screen items-center justify-center text-xs text-slate-500"
+            style={{ backgroundColor: 'var(--rs-bg-canvas)' }}
+          >
             Loading...
           </div>
         }
       >
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/signup" element={<SignupPage />} />
-          <Route path="/auth/callback" element={<AuthCallbackPage />} />
+        {!user ? (
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/signup" element={<SignupPage />} />
+            <Route path="/auth/callback" element={<AuthCallbackPage />} />
+            <Route path="*" element={<Navigate to="/login" replace />} />
+          </Routes>
+        ) : (
+          <Routes>
+            <Route path="/login" element={<Navigate to="/" replace />} />
+            <Route path="/signup" element={<Navigate to="/" replace />} />
+            <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
-          <Route
-            element={
-              <AppShell
-                repoContext={repoContext}
-                projects={projects}
-                onSelectProject={(id) => {
-                  setSelectedProjectId(id);
-                  setBranchOverride(null);
-                }}
-                onSelectBranch={setBranchOverride}
-                ollamaOnline={ollamaOnline}
-              />
-            }
-          >
             <Route
-              index
               element={
-                <HomePage
+                <AppShell
                   repoContext={repoContext}
                   projects={projects}
-                  localProject={localProject}
-                  onLocalProjectChange={setLocalProject}
-                  initialPrompt={pendingPrompt}
-                  onClearInitialPrompt={() => setPendingPrompt('')}
-                  onToast={showToast}
-                />
-              }
-            />
-            <Route
-              path="/projects"
-              element={
-                <ProjectsPage
-                  localProject={localProject}
-                  onLocalProjectChange={setLocalProject}
-                  onProjectsChanged={() => void refreshProjects()}
-                  onSelectProject={setSelectedProjectId}
-                  onAskProject={(projectId, promptText) => {
-                    if (projectId) setSelectedProjectId(projectId);
-                    if (promptText) setPendingPrompt(promptText);
+                  onSelectProject={(id) => {
+                    setSelectedProjectId(id);
+                    setBranchOverride(null);
                   }}
+                  onSelectBranch={setBranchOverride}
                   ollamaOnline={ollamaOnline}
-                  onToast={showToast}
                 />
               }
-            />
-            <Route
-              path="/workflows"
-              element={
-                <WorkflowsPage
-                  workflow={workflow}
-                  repoContext={repoContext}
-                  onUpdateWorkflow={setWorkflow}
-                  onToast={showToast}
-                />
-              }
-            />
-            <Route path="/integrations" element={<IntegrationsPage onToast={showToast} />} />
-            <Route
-              path="/ai-models"
-              element={
-                <AIModelsPage
-                  aiMode={aiMode}
-                  onChangeAIMode={setAiMode}
-                  ollamaOnline={ollamaOnline}
-                  onOllamaStatus={setOllamaOnline}
-                />
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-        </Routes>
+            >
+              <Route
+                index
+                element={
+                  <HomePage
+                    repoContext={repoContext}
+                    projects={projects}
+                    localProject={localProject}
+                    onLocalProjectChange={setLocalProject}
+                    initialPrompt={pendingPrompt}
+                    onClearInitialPrompt={() => setPendingPrompt('')}
+                    onToast={showToast}
+                  />
+                }
+              />
+              <Route
+                path="/projects"
+                element={
+                  <ProjectsPage
+                    localProject={localProject}
+                    onLocalProjectChange={setLocalProject}
+                    onProjectsChanged={() => void refreshProjects()}
+                    onSelectProject={setSelectedProjectId}
+                    onAskProject={(projectId, promptText) => {
+                      if (projectId) setSelectedProjectId(projectId);
+                      if (promptText) setPendingPrompt(promptText);
+                    }}
+                    ollamaOnline={ollamaOnline}
+                    onToast={showToast}
+                  />
+                }
+              />
+              <Route
+                path="/workflows"
+                element={
+                  <WorkflowsPage
+                    workflow={workflow}
+                    repoContext={repoContext}
+                    onUpdateWorkflow={setWorkflow}
+                    onToast={showToast}
+                  />
+                }
+              />
+              <Route path="/integrations" element={<IntegrationsPage onToast={showToast} />} />
+              <Route
+                path="/ai-models"
+                element={
+                  <AIModelsPage
+                    aiMode={aiMode}
+                    onChangeAIMode={setAiMode}
+                    ollamaOnline={ollamaOnline}
+                    onOllamaStatus={setOllamaOnline}
+                  />
+                }
+              />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+          </Routes>
+        )}
       </Suspense>
 
       {toast && (

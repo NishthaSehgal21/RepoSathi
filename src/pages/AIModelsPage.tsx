@@ -655,8 +655,8 @@ export function AIModelsPage({
                     ollamaEnabled ? '' : 'opacity-70'
                   }`}
                   style={{
-                    backgroundColor: ollamaIsDefault ? '#ebf1fd' : '#ffffff',
-                    border: ollamaIsDefault ? '1px solid #b8cef8' : '1px solid #e2e8f2',
+                    backgroundColor: ollamaIsDefault ? 'var(--rs-blue-soft)' : 'var(--rs-bg-surface)',
+                    border: ollamaIsDefault ? '1px solid #60a5fa66' : '1px solid var(--rs-border)',
                   }}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3.5">
@@ -710,7 +710,7 @@ export function AIModelsPage({
                     {ollamaIsDefault ? (
                       <span
                         className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
-                        style={{ backgroundColor: '#cfe0fd', color: '#1e4fd6' }}
+                        style={{ backgroundColor: 'var(--rs-bg-active-nav)', color: 'var(--rs-blue-ink)' }}
                       >
                         Default
                       </span>
@@ -746,8 +746,8 @@ export function AIModelsPage({
                       enabled ? '' : 'opacity-70'
                     }`}
                     style={{
-                      backgroundColor: isDef ? '#ebf1fd' : '#ffffff',
-                      border: isDef ? '1px solid #b8cef8' : rowErr ? '1px solid #f59e0b' : '1px solid #e2e8f2',
+                      backgroundColor: isDef ? 'var(--rs-blue-soft)' : 'var(--rs-bg-surface)',
+                      border: isDef ? '1px solid #60a5fa66' : rowErr ? '1px solid #f59e0b' : '1px solid var(--rs-border)',
                     }}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -775,7 +775,7 @@ export function AIModelsPage({
                         {isDef ? (
                           <span
                             className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
-                            style={{ backgroundColor: '#cfe0fd', color: '#1e4fd6' }}
+                            style={{ backgroundColor: 'var(--rs-bg-active-nav)', color: 'var(--rs-blue-ink)' }}
                           >
                             Default
                           </span>
@@ -893,9 +893,9 @@ export function AIModelsPage({
                           }}
                           className="rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors cursor-pointer"
                           style={{
-                            backgroundColor: isSelected ? 'var(--rs-blue-soft)' : '#ffffff',
-                            borderColor: isSelected ? '#93b4f7' : '#e2e8f2',
-                            color: isSelected ? '#1e4fd6' : '#334155',
+                            backgroundColor: isSelected ? 'var(--rs-blue-soft)' : 'var(--rs-bg-surface)',
+                            borderColor: isSelected ? '#60a5fa' : 'var(--rs-border)',
+                            color: isSelected ? 'var(--rs-blue-ink)' : 'var(--rs-text-secondary)',
                           }}
                         >
                           {p.label}
