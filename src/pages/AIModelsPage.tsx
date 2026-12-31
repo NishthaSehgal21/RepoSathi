@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Cloud,
+  Eye,
+  EyeOff,
   Info,
   Layers,
   Link2,
@@ -68,12 +70,62 @@ const PROVIDER_META: Record<
   },
 };
 
-const API_PRESETS = [
-  { label: 'OpenAI', url: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-  { label: 'DeepSeek API', url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
-  { label: 'OpenRouter', url: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-r1' },
-  { label: 'Groq', url: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
-  { label: 'LM Studio', url: 'http://127.0.0.1:1234/v1', model: 'local-model' },
+const API_PRESETS: Array<{
+  label: string;
+  providerId: BuilderProviderId;
+  url: string;
+  model: string;
+  keyPlaceholder: string;
+  keyHint: string;
+}> = [
+  {
+    label: 'OpenAI',
+    providerId: 'openai_compat',
+    url: 'https://api.openai.com/v1',
+    model: 'gpt-4o-mini',
+    keyPlaceholder: 'sk-proj-...',
+    keyHint: 'Get key from platform.openai.com/api-keys',
+  },
+  {
+    label: 'Gemini',
+    providerId: 'gemini',
+    url: 'https://generativelanguage.googleapis.com',
+    model: 'gemini-2.5-flash',
+    keyPlaceholder: 'AIza...',
+    keyHint: 'Get free key from aistudio.google.com/apikey',
+  },
+  {
+    label: 'DeepSeek',
+    providerId: 'openai_compat',
+    url: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    keyPlaceholder: 'sk-...',
+    keyHint: 'Get key from platform.deepseek.com/api_keys',
+  },
+  {
+    label: 'OpenRouter',
+    providerId: 'openai_compat',
+    url: 'https://openrouter.ai/api/v1',
+    model: 'deepseek/deepseek-r1',
+    keyPlaceholder: 'sk-or-...',
+    keyHint: 'Get key from openrouter.ai/keys',
+  },
+  {
+    label: 'Groq',
+    providerId: 'openai_compat',
+    url: 'https://api.groq.com/openai/v1',
+    model: 'llama-3.3-70b-versatile',
+    keyPlaceholder: 'gsk_...',
+    keyHint: 'Get free key from console.groq.com/keys',
+  },
+  {
+    label: 'Other API',
+    providerId: 'openai_compat',
+    url: '',
+    model: '',
+    keyPlaceholder: 'Paste your API key',
+    keyHint: 'Any OpenAI-compatible provider URL + key',
+  },
 ];
 
 function makeId(): string {
@@ -139,6 +191,8 @@ export function AIModelsPage({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [showKey, setShowKey] = useState(false);
+  const [showAdvancedUrl, setShowAdvancedUrl] = useState(false);
   const autoDetectedOnce = useRef(false);
 
   const commitModels = useCallback((next: ConfiguredAIModel[]) => {
@@ -206,12 +260,22 @@ export function AIModelsPage({
     void detectOllama(true);
   }, [detectOllama]);
 
-  const startAdd = () => {
+  const startAdd = (mode: 'local' | 'api' = 'local') => {
     setIsAdding(true);
     setEditingId(null);
     setFormError(null);
     setTestResult(null);
-    const next = emptyDraft('local_ollama');
+    setShowKey(false);
+    setShowAdvancedUrl(false);
+    const next =
+      mode === 'api'
+        ? {
+            ...emptyDraft('openai_compat'),
+            displayName: 'OpenAI',
+            endpoint: 'https://api.openai.com/v1',
+            modelId: 'gpt-4o-mini',
+          }
+        : emptyDraft('local_ollama');
     if (models.length === 0) next.isDefault = true;
     setDraft(next);
   };
@@ -221,6 +285,8 @@ export function AIModelsPage({
     setEditingId(m.id);
     setFormError(null);
     setTestResult(null);
+    setShowKey(false);
+    setShowAdvancedUrl(false);
     setDraft({ ...m });
   };
 
@@ -431,7 +497,7 @@ export function AIModelsPage({
             </button>
             <button
               type="button"
-              onClick={startAdd}
+              onClick={() => startAdd(tab === 'api' ? 'api' : 'local')}
               className="rs-focus-ring inline-flex h-10 items-center gap-2 rounded-lg px-4 text-[13.5px] font-semibold text-white transition-colors cursor-pointer"
               style={{ backgroundColor: 'var(--rs-blue)' }}
               onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--rs-blue-hover)')}
@@ -511,11 +577,11 @@ export function AIModelsPage({
                       </button>
                       <button
                         type="button"
-                        onClick={startAdd}
+                        onClick={() => startAdd('api')}
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white cursor-pointer"
                         style={{ backgroundColor: 'var(--rs-blue)' }}
                       >
-                        <Plus className="h-3.5 w-3.5" /> Add model
+                        <Plus className="h-3.5 w-3.5" /> Add API key
                       </button>
                     </div>
                   )}
@@ -622,75 +688,191 @@ export function AIModelsPage({
                   </div>
                 </div>
 
-                <div className="space-y-3 text-[12.5px]">
+                <div className="space-y-3.5 text-[12.5px]">
+                  {/* Clear 2-button mode switch so API key fields are never hidden or confusing */}
                   <div>
-                    <label htmlFor="mdl-name" className="mb-1 block font-semibold text-slate-700">
-                      Display name
+                    <div className="mb-1.5 text-[11.5px] font-semibold text-slate-600">
+                      1. Where does this AI run?
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTestResult(null);
+                          setDraft({
+                            ...draft,
+                            providerId: 'local_ollama',
+                            endpoint: 'http://127.0.0.1:11434',
+                            modelId: detectedLocal[0] || '',
+                            apiKey: '',
+                          });
+                        }}
+                        className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md text-[12px] font-semibold transition-colors cursor-pointer"
+                        style={{
+                          backgroundColor:
+                            draft.providerId === 'local_ollama' || draft.providerId === 'manual_chatbot'
+                              ? '#ffffff'
+                              : 'transparent',
+                          color:
+                            draft.providerId === 'local_ollama' || draft.providerId === 'manual_chatbot'
+                              ? '#1e4fd6'
+                              : '#475569',
+                          boxShadow:
+                            draft.providerId === 'local_ollama' || draft.providerId === 'manual_chatbot'
+                              ? '0 1px 2px rgba(15,23,42,0.08)'
+                              : 'none',
+                        }}
+                      >
+                        <Monitor className="h-3.5 w-3.5" /> Local (no key)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTestResult(null);
+                          const isAlreadyApi =
+                            draft.providerId === 'openai_compat' || draft.providerId === 'gemini';
+                          setDraft({
+                            ...draft,
+                            providerId: isAlreadyApi ? draft.providerId : 'openai_compat',
+                            endpoint: isAlreadyApi
+                              ? draft.endpoint
+                              : 'https://api.openai.com/v1',
+                            modelId: isAlreadyApi ? draft.modelId : 'gpt-4o-mini',
+                            displayName: draft.displayName || 'OpenAI',
+                          });
+                        }}
+                        className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md text-[12px] font-semibold transition-colors cursor-pointer"
+                        style={{
+                          backgroundColor:
+                            draft.providerId === 'openai_compat' || draft.providerId === 'gemini'
+                              ? '#ffffff'
+                              : 'transparent',
+                          color:
+                            draft.providerId === 'openai_compat' || draft.providerId === 'gemini'
+                              ? '#1e4fd6'
+                              : '#475569',
+                          boxShadow:
+                            draft.providerId === 'openai_compat' || draft.providerId === 'gemini'
+                              ? '0 1px 2px rgba(15,23,42,0.08)'
+                              : 'none',
+                        }}
+                      >
+                        <Cloud className="h-3.5 w-3.5" /> Cloud API key
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick service buttons when Cloud API key mode is active */}
+                  {(draft.providerId === 'openai_compat' || draft.providerId === 'gemini') && (
+                    <div>
+                      <div className="mb-1.5 text-[11.5px] font-semibold text-slate-600">
+                        2. Pick your AI service
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {API_PRESETS.map((p) => {
+                          const isSelected =
+                            draft.providerId === p.providerId &&
+                            (p.label === 'Other API'
+                              ? !API_PRESETS.slice(0, -1).some(
+                                  (x) => x.url === draft.endpoint && x.providerId === draft.providerId
+                                )
+                              : draft.endpoint === p.url);
+                          return (
+                            <button
+                              key={p.label}
+                              type="button"
+                              onClick={() => {
+                                setTestResult(null);
+                                if (p.label === 'Other API') setShowAdvancedUrl(true);
+                                setDraft({
+                                  ...draft,
+                                  providerId: p.providerId,
+                                  displayName: p.label === 'Other API' ? draft.displayName : p.label,
+                                  endpoint: p.url,
+                                  modelId: p.model,
+                                });
+                              }}
+                              className="rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors cursor-pointer"
+                              style={{
+                                backgroundColor: isSelected ? 'var(--rs-blue-soft)' : '#ffffff',
+                                borderColor: isSelected ? '#93b4f7' : '#e2e8f2',
+                                color: isSelected ? '#1e4fd6' : '#334155',
+                              }}
+                            >
+                              {p.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Display name (friendly label) */}
+                  <div>
+                    <label htmlFor="mdl-name" className="mb-1 block text-[11.5px] font-semibold text-slate-700">
+                      {draft.providerId === 'openai_compat' || draft.providerId === 'gemini'
+                        ? '3. Name (shown in RepoSathi)'
+                        : '2. Name (shown in RepoSathi)'}
                     </label>
                     <input
                       id="mdl-name"
                       required
                       value={draft.displayName}
                       onChange={(e) => setDraft({ ...draft, displayName: e.target.value })}
-                      placeholder="e.g. Qwen2.5 Coder 7B"
+                      placeholder={
+                        draft.providerId === 'local_ollama'
+                          ? 'e.g. Qwen2.5 Coder 7B'
+                          : 'e.g. My Gemini / OpenAI'
+                      }
                       className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-[13px] text-slate-900 focus:border-[#2557e5] focus:outline-none"
                     />
                   </div>
 
-                  <div>
-                    <label htmlFor="mdl-provider" className="mb-1 block font-semibold text-slate-700">
-                      Provider
-                    </label>
-                    <select
-                      id="mdl-provider"
-                      value={draft.providerId}
-                      onChange={(e) => {
-                        const nextProvider = e.target.value as BuilderProviderId;
-                        const meta = PROVIDER_META[nextProvider];
-                        setTestResult(null);
-                        setDraft({
-                          ...draft,
-                          providerId: nextProvider,
-                          endpoint: meta.defaultEndpoint,
-                          modelId: nextProvider === 'manual_chatbot' ? 'manual' : meta.defaultModel,
-                        });
-                      }}
-                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-900 focus:border-[#2557e5] focus:outline-none"
-                    >
-                      {(Object.keys(PROVIDER_META) as BuilderProviderId[]).map((pid) => (
-                        <option key={pid} value={pid}>
-                          {PROVIDER_META[pid].label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {draft.providerId === 'openai_compat' && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {API_PRESETS.map((p) => (
-                        <button
-                          key={p.label}
-                          type="button"
-                          onClick={() =>
-                            setDraft({
-                              ...draft,
-                              displayName: draft.displayName || p.label,
-                              endpoint: p.url,
-                              modelId: p.model,
-                            })
-                          }
-                          className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  {/* API key prominently placed right below Name for Cloud providers */}
+                  {(draft.providerId === 'openai_compat' || draft.providerId === 'gemini') && (() => {
+                    const matchedPreset = API_PRESETS.find(
+                      (p) => p.url && p.url === draft.endpoint && p.providerId === draft.providerId
+                    );
+                    return (
+                      <div className="rounded-lg border border-[#c7dafc] bg-[#f5f8ff] p-3 space-y-1.5">
+                        <label
+                          htmlFor="mdl-key"
+                          className="block text-[11.5px] font-bold text-[#1e4fd6]"
                         >
-                          {p.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                          4. Paste your API key here
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="mdl-key"
+                            type={showKey ? 'text' : 'password'}
+                            value={draft.apiKey}
+                            onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
+                            placeholder={matchedPreset?.keyPlaceholder ?? 'Paste your API key'}
+                            className="h-9 w-full rounded-lg border border-[#b6cef8] bg-white pr-9 pl-3 font-mono-code text-[12px] text-slate-900 focus:border-[#2557e5] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowKey((v) => !v)}
+                            aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                            className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                          >
+                            {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {matchedPreset?.keyHint ?? 'Saved only in this browser — never sent to our server.'}
+                        </p>
+                      </div>
+                    );
+                  })()}
 
+                  {/* Model ID */}
                   {draft.providerId !== 'manual_chatbot' && (
                     <div>
-                      <label htmlFor="mdl-id" className="mb-1 block font-semibold text-slate-700">
-                        Model identifier
+                      <label htmlFor="mdl-id" className="mb-1 block text-[11.5px] font-semibold text-slate-700">
+                        {draft.providerId === 'local_ollama'
+                          ? '3. Ollama model name'
+                          : '5. Model ID (exact name)'}
                       </label>
                       <input
                         id="mdl-id"
@@ -729,10 +911,11 @@ export function AIModelsPage({
                     </div>
                   )}
 
-                  {(draft.providerId === 'local_ollama' || draft.providerId === 'openai_compat') && (
+                  {/* Endpoint (shown plainly for Local Ollama; collapsible advanced toggle for Cloud APIs) */}
+                  {draft.providerId === 'local_ollama' && (
                     <div>
-                      <label htmlFor="mdl-endpoint" className="mb-1 block font-semibold text-slate-700">
-                        {draft.providerId === 'local_ollama' ? 'Local endpoint' : 'API base URL'}
+                      <label htmlFor="mdl-endpoint" className="mb-1 block text-[11.5px] font-semibold text-slate-700">
+                        Local endpoint
                       </label>
                       <input
                         id="mdl-endpoint"
@@ -743,19 +926,24 @@ export function AIModelsPage({
                     </div>
                   )}
 
-                  {(draft.providerId === 'openai_compat' || draft.providerId === 'gemini') && (
+                  {draft.providerId === 'openai_compat' && (
                     <div>
-                      <label htmlFor="mdl-key" className="mb-1 block font-semibold text-slate-700">
-                        API key (local browser only)
-                      </label>
-                      <input
-                        id="mdl-key"
-                        type="password"
-                        value={draft.apiKey}
-                        onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
-                        placeholder="Paste your own key"
-                        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono-code text-[12px] text-slate-900 focus:border-[#2557e5] focus:outline-none"
-                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAdvancedUrl((v) => !v)}
+                        className="text-[11px] font-medium text-slate-500 hover:text-[#1e4fd6] cursor-pointer"
+                      >
+                        {showAdvancedUrl ? '▾ Hide API URL' : '▸ Change API URL (advanced)'}
+                      </button>
+                      {showAdvancedUrl && (
+                        <input
+                          id="mdl-endpoint"
+                          value={draft.endpoint}
+                          onChange={(e) => setDraft({ ...draft, endpoint: e.target.value })}
+                          placeholder="https://api.openai.com/v1"
+                          className="mt-1.5 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono-code text-[12px] text-slate-900 focus:border-[#2557e5] focus:outline-none"
+                        />
+                      )}
                     </div>
                   )}
 
