@@ -23,7 +23,7 @@ export default {
     const userId = ctx.userClaims?.id ?? ctx.jwtClaims?.sub;
     if (!userId) return Response.json({ error: 'Authentication required.' }, { status: 401 });
 
-    let body: { project_id?: string };
+    let body: { project_id?: string; path?: string };
     try {
       body = await req.json();
     } catch {
@@ -38,6 +38,39 @@ export default {
       .eq('id', projectId)
       .single();
     if (pErr || !proj) return Response.json({ error: 'Repository not found.' }, { status: 404 });
+
+    // Optional single-file read mode for the Projects -> Files IDE viewer
+    if (body.path && typeof body.path === 'string') {
+      const relPath = body.path.replace(/^\/+/, '');
+      if (!relPath || relPath.includes('..')) {
+        return Response.json({ error: 'Invalid file path.' }, { status: 400 });
+      }
+      const encoded = relPath.split('/').map(encodeURIComponent).join('/');
+      const fileRes = await fetch(
+        `${GITHUB_API}/repos/${proj.full_name}/contents/${encoded}?ref=${encodeURIComponent(proj.default_branch)}`,
+        { headers: ghHeaders(true) }
+      );
+      if (!fileRes.ok) {
+        return Response.json(
+          {
+            error:
+              fileRes.status === 404
+                ? 'File not found in repository.'
+                : fileRes.status === 403 || fileRes.status === 429
+                  ? 'GitHub API rate limit reached.'
+                  : `GitHub API returned HTTP ${fileRes.status}.`,
+          },
+          { status: fileRes.status === 404 ? 404 : fileRes.status === 403 || fileRes.status === 429 ? 429 : 502 }
+        );
+      }
+      const content = (await fileRes.text()).slice(0, 200_000);
+      return Response.json({
+        full_name: proj.full_name,
+        branch: proj.default_branch,
+        path: relPath,
+        content,
+      });
+    }
 
     const treeRes = await fetch(
       `${GITHUB_API}/repos/${proj.full_name}/git/trees/${encodeURIComponent(proj.default_branch)}?recursive=1`,

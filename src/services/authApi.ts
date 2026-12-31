@@ -510,6 +510,18 @@ export const authApi = {
     });
   },
 
+  readProjectFile: async (projectId: string, filePath: string) => {
+    return invokeFunction<{
+      full_name: string;
+      branch: string;
+      path: string;
+      content: string;
+    }>('github-intelligence', {
+      project_id: projectId,
+      path: filePath,
+    });
+  },
+
   getProjectSnapshot: async (
     projectId: string
   ): Promise<BackendProjectSnapshot | null> => {

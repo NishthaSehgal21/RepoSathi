@@ -6,7 +6,6 @@ import {
   Clock,
   ExternalLink,
   Eye,
-  FileCode2,
   FileText,
   Folder,
   FolderOpen,
@@ -40,6 +39,7 @@ import {
 import type { ActiveLocalProject } from '../App';
 import { useAuth } from '../context/AuthContext';
 import { GitHubMark, HeroCircuitArt } from '../components/ui/BrandIcons';
+import { ProjectFilesIde } from '../components/projects/ProjectFilesIde';
 
 type DetailTab = 'overview' | 'files' | 'architecture' | 'changes';
 type RepoFilter = 'all' | 'synced' | 'not_analyzed' | 'public' | 'private' | 'local';
@@ -223,8 +223,6 @@ export function ProjectsPage({
 
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
-  const [localFilePreview, setLocalFilePreview] = useState<string>('');
-  const [fileQuery, setFileQuery] = useState('');
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -328,26 +326,20 @@ export function ProjectsPage({
     setExpandedDirs(topDirs);
   }, [isLocalSelected, localProject]);
 
-  // Read preview text when clicking a file inside a local folder.
+  // Auto-load remote file tree once when user opens the Files IDE tab.
   useEffect(() => {
-    if (!isLocalSelected || !localProject || !selectedFile) {
-      setLocalFilePreview('');
+    if (
+      activeTab !== 'files' ||
+      isLocalSelected ||
+      !selectedRemote ||
+      selectedRemote.id in intels ||
+      intelLoading ||
+      intelError
+    ) {
       return;
     }
-    const entry = localProject.entries.find((e) => e.kind === 'file' && e.path === selectedFile);
-    if (!entry) return;
-    let alive = true;
-    readLocalFileText(entry.handle as FileSystemFileHandle)
-      .then((txt) => {
-        if (alive) setLocalFilePreview(txt);
-      })
-      .catch(() => {
-        if (alive) setLocalFilePreview('(Unable to preview binary or large file.)');
-      });
-    return () => {
-      alive = false;
-    };
-  }, [isLocalSelected, localProject, selectedFile]);
+    void fetchRemoteStructure(selectedRemote.id);
+  }, [activeTab, isLocalSelected, selectedRemote, intels, intelLoading, intelError, fetchRemoteStructure]);
 
   const handleOpenLocalFolder = async () => {
     setError(null);
@@ -576,13 +568,6 @@ export function ProjectsPage({
 
   const treeRoots = useMemo(() => buildCompactTree(activeNodes), [activeNodes]);
 
-  const filteredFiles = useMemo(() => {
-    const q = fileQuery.trim().toLowerCase();
-    return activeNodes
-      .filter((n) => n.type === 'file' && (!q || n.path.toLowerCase().includes(q)))
-      .slice(0, 200);
-  }, [activeNodes, fileQuery]);
-
   const renderTreeNodes = (nodes: TreeNode[], depth = 0) => {
     const visible = depth === 0 ? nodes.slice(0, 8) : nodes.slice(0, 6);
     return visible.map((node) => {
@@ -635,11 +620,6 @@ export function ProjectsPage({
   };
 
   const activeName = isLocalSelected && localProject ? localProject.name : selectedRemote?.name ?? '';
-  const selectedImports = activeIntel && selectedFile ? activeIntel.imports_by_file[selectedFile] ?? [] : [];
-  const reverseDeps =
-    activeIntel && selectedFile
-      ? activeIntel.edges.filter((e) => e.target === selectedFile).map((e) => e.source)
-      : [];
 
   const suggestedSteps = useMemo(() => {
     if (!activeName) return [];
@@ -660,7 +640,7 @@ export function ProjectsPage({
     <div className="rs-dot-grid relative flex min-h-full flex-col overflow-x-hidden">
       <HeroCircuitArt />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-[1060px] flex-1 flex-col px-5 pt-9 pb-10 sm:px-8">
+      <div className={`relative z-10 mx-auto flex w-full flex-1 flex-col px-5 pt-9 pb-10 sm:px-8 ${activeTab === 'files' ? 'max-w-[1280px]' : 'max-w-[1060px]'}`}>
         {/* Reference header */}
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -839,8 +819,9 @@ export function ProjectsPage({
             </div>
           </div>
         ) : (
-          <div className="mt-7 grid grid-cols-1 gap-6 lg:grid-cols-[268px_minmax(0,1fr)] lg:gap-0">
-            {/* Left project list */}
+          <div className={`mt-7 ${activeTab === 'files' ? 'block' : 'grid grid-cols-1 gap-6 lg:grid-cols-[268px_minmax(0,1fr)] lg:gap-0'}`}>
+            {/* Left project list (hidden in full-width Files IDE mode) */}
+            {activeTab !== 'files' && (
             <aside className="space-y-1.5 lg:border-r lg:border-slate-200 lg:pr-6">
               {listItems.length === 0 ? (
                 <p className="px-2 py-6 text-xs text-slate-500">No matching projects.</p>
@@ -893,10 +874,11 @@ export function ProjectsPage({
                 })
               )}
             </aside>
+            )}
 
             {/* Right detail panel matching reference layout */}
             {activeKey && (
-              <section className="min-w-0 lg:pl-8">
+              <section className={`min-w-0 ${activeTab === 'files' ? '' : 'lg:pl-8'}`}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2.5 min-w-0">
                     {isLocalSelected ? (
@@ -1178,103 +1160,24 @@ export function ProjectsPage({
                   )}
 
                   {activeTab === 'files' && (
-                    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                      {activeNodes.length === 0 ? (
-                        <div className="p-8 text-center text-xs text-slate-500">
-                          {selectedRemote ? (
-                            <button
-                              type="button"
-                              onClick={() => void fetchRemoteStructure(selectedRemote.id)}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
-                            >
-                              Load files
-                            </button>
-                          ) : (
-                            'No files in folder.'
-                          )}
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 divide-y md:grid-cols-12 md:divide-x md:divide-y-0 md:divide-slate-200">
-                          <div className="p-2 md:col-span-5">
-                            <input
-                              type="search"
-                              value={fileQuery}
-                              onChange={(e) => setFileQuery(e.target.value)}
-                              placeholder="Filter files..."
-                              className="mb-2 h-8 w-full rounded-md border border-slate-200 px-2.5 text-xs focus:border-[#2557e5] focus:outline-none"
-                            />
-                            <div className="max-h-80 overflow-y-auto space-y-0.5">
-                              {filteredFiles.map((f) => (
-                                <button
-                                  key={f.path}
-                                  type="button"
-                                  onClick={() => setSelectedFile(f.path)}
-                                  className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left font-mono-code text-[11.5px] hover:bg-slate-50 cursor-pointer"
-                                  style={{
-                                    backgroundColor:
-                                      selectedFile === f.path ? 'var(--rs-blue-soft)' : undefined,
-                                    color:
-                                      selectedFile === f.path ? 'var(--rs-blue-ink)' : '#334155',
-                                  }}
-                                >
-                                  <FileCode2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                                  <span className="truncate">{f.path}</span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                          <div className="space-y-3 p-4 text-xs md:col-span-7">
-                            <div className="font-mono-code font-medium text-slate-900">
-                              {selectedFile || 'Select a file'}
-                            </div>
-                            {isLocalSelected ? (
-                              <pre className="max-h-72 overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono-code text-[11px] text-slate-800 whitespace-pre-wrap">
-                                {localFilePreview || 'Select a file to preview.'}
-                              </pre>
-                            ) : (
-                              <>
-                                <div>
-                                  <div className="font-semibold text-slate-800">
-                                    Imports ({selectedImports.length})
-                                  </div>
-                                  {selectedImports.length > 0 ? (
-                                    <ul className="mt-1 space-y-1 font-mono-code text-[11px] text-slate-600">
-                                      {selectedImports.map((imp) => (
-                                        <li key={imp}>{imp}</li>
-                                      ))}
-                                    </ul>
-                                  ) : (
-                                    <p className="mt-1 text-[11px] text-slate-400">None parsed.</p>
-                                  )}
-                                </div>
-                                <div>
-                                  <div className="font-semibold text-slate-800">
-                                    Imported by ({reverseDeps.length})
-                                  </div>
-                                  {reverseDeps.length > 0 ? (
-                                    <ul className="mt-1 space-y-1 font-mono-code text-[11px]" style={{ color: 'var(--rs-blue)' }}>
-                                      {reverseDeps.map((r) => (
-                                        <li key={r}>
-                                          <button
-                                            type="button"
-                                            onClick={() => setSelectedFile(r)}
-                                            className="hover:underline cursor-pointer"
-                                          >
-                                            {r}
-                                          </button>
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  ) : (
-                                    <p className="mt-1 text-[11px] text-slate-400">None found.</p>
-                                  )}
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                    <ProjectFilesIde
+                      projectName={activeName}
+                      projectId={isLocalSelected ? null : selectedRemote?.id ?? null}
+                      branch={isLocalSelected ? 'local' : selectedRemote?.default_branch ?? ''}
+                      commitSha={isLocalSelected ? null : activeSnapshot?.latest_commit_sha ?? null}
+                      isLocal={isLocalSelected}
+                      localProject={localProject}
+                      nodes={activeNodes}
+                      loadingTree={intelLoading}
+                      ollamaOnline={ollamaOnline}
+                      onRefresh={() =>
+                        isLocalSelected
+                          ? void handleRefreshLocal()
+                          : selectedRemote && void fetchRemoteStructure(selectedRemote.id)
+                      }
+                      onToast={onToast}
+                      initialFile={selectedFile}
+                    />
                   )}
 
                   {activeTab === 'architecture' && (
