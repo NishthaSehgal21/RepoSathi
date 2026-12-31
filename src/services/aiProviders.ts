@@ -1,5 +1,19 @@
 // Free, 100% local-first multi-AI provider client for RepoSathi Builder Workspace.
 // Default provider: offline local Ollama (http://127.0.0.1:11434) — no API key, no fees.
+import { isSupabaseConfigured, supabase } from './supabaseClient';
+
+const AI_PROXY_REQUIRED_HOSTS = new Set(['integrate.api.nvidia.com']);
+const AI_PROXY_ALLOWED_HOSTS = new Set([
+  'integrate.api.nvidia.com',
+  'api.openai.com',
+  'api.deepseek.com',
+  'openrouter.ai',
+  'api.groq.com',
+  'api.mistral.ai',
+  'api.together.xyz',
+  'api.fireworks.ai',
+  'api.x.ai',
+]);
 
 export type BuilderProviderId =
   | 'local_ollama'
@@ -37,7 +51,7 @@ export const BUILDER_PROVIDERS: ProviderPreset[] = [
     id: 'openai_compat',
     label: 'OpenAI-compatible API (optional)',
     shortLabel: 'OpenAI-compat',
-    description: 'Optional external API (DeepSeek, OpenAI, OpenRouter, Groq, or LM Studio).',
+    description: 'Optional external API (NVIDIA, OpenAI, DeepSeek, OpenRouter, Groq, or LM Studio).',
     defaultModel: 'deepseek-chat',
     requiresKey: true,
   },
@@ -250,6 +264,87 @@ export async function listOllamaModels(baseUrl: string): Promise<string[]> {
   return (data.models ?? []).map((m) => m.name);
 }
 
+function isLocalDevHost(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  );
+}
+
+function getEndpointHostname(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+}
+
+interface OpenAICompatChoice {
+  message?: {
+    content?: string | null;
+    reasoning_content?: string | null;
+  };
+}
+
+async function sendViaAiProxy(params: {
+  endpoint: string;
+  apiKey: string;
+  model: string;
+  messages: ChatTurnInput[];
+  temperature?: number;
+}): Promise<{ choices?: OpenAICompatChoice[] }> {
+  const host = getEndpointHostname(params.endpoint);
+  if (isLocalDevHost()) {
+    const res = await fetch('/api/ai-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(`API HTTP ${res.status}: ${text.slice(0, 240)}`);
+    }
+    return JSON.parse(text) as { choices?: OpenAICompatChoice[] };
+  }
+
+  if (!isSupabaseConfigured) {
+    throw new Error(
+      `${host} blocks direct browser requests (CORS). Configure Supabase proxy to use this provider.`
+    );
+  }
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) {
+    throw new Error(
+      `${host} blocks direct browser requests (CORS). Sign in to RepoSathi first to connect via proxy.`
+    );
+  }
+  const { data, error } = await supabase.functions.invoke<{ choices?: OpenAICompatChoice[] }>(
+    'ai-proxy',
+    { body: params }
+  );
+  if (error) {
+    let status = 502;
+    let detail = error.message;
+    try {
+      const ctx = (error as { context?: Response }).context;
+      if (ctx) {
+        status = ctx.status;
+        const bodyText = await ctx.text();
+        try {
+          const parsed = JSON.parse(bodyText) as { error?: string; detail?: string; title?: string };
+          detail = parsed.error || parsed.detail || parsed.title || bodyText;
+        } catch {
+          detail = bodyText || detail;
+        }
+      }
+    } catch {
+      // Keep original error message
+    }
+    throw new Error(`API HTTP ${status}: ${String(detail).slice(0, 240)}`);
+  }
+  return data ?? {};
+}
+
 export async function sendBuilderChat(opts: SendChatOptions): Promise<{
   content: string;
   modelName: string;
@@ -316,28 +411,50 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
     const model = modelOverride || settings.openaiModel || 'deepseek-chat';
     const base = (settings.openaiBaseUrl || 'https://api.deepseek.com/v1').replace(/\/+$/, '');
     const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages: fullMessages,
-        ...(typeof settings.temperature === 'number'
-          ? { temperature: settings.temperature }
-          : {}),
-      }),
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`API HTTP ${res.status}: ${body.slice(0, 240)}`);
-    }
-    const json = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
+    const host = getEndpointHostname(endpoint);
+    const proxyParams = {
+      endpoint,
+      apiKey: key,
+      model,
+      messages: fullMessages,
+      ...(typeof settings.temperature === 'number' ? { temperature: settings.temperature } : {}),
     };
-    const text = json.choices?.[0]?.message?.content?.trim();
+
+    let json: { choices?: OpenAICompatChoice[] };
+    if (AI_PROXY_REQUIRED_HOSTS.has(host)) {
+      json = await sendViaAiProxy(proxyParams);
+    } else {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${key}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages: fullMessages,
+            ...(typeof settings.temperature === 'number'
+              ? { temperature: settings.temperature }
+              : {}),
+          }),
+        });
+        if (!res.ok) {
+          const body = await res.text().catch(() => '');
+          throw new Error(`API HTTP ${res.status}: ${body.slice(0, 240)}`);
+        }
+        json = (await res.json()) as { choices?: OpenAICompatChoice[] };
+      } catch (err) {
+        if (err instanceof TypeError && AI_PROXY_ALLOWED_HOSTS.has(host)) {
+          json = await sendViaAiProxy(proxyParams);
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    const msg = json.choices?.[0]?.message;
+    const text = (msg?.content ?? '').trim() || (msg?.reasoning_content ?? '').trim();
     if (!text) throw new Error('Provider returned an empty response.');
     return { content: text, modelName: model };
   }

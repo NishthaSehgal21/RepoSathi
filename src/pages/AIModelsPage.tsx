@@ -87,6 +87,14 @@ const API_PRESETS: Array<{
     keyHint: 'Get key from platform.openai.com/api-keys',
   },
   {
+    label: 'NVIDIA',
+    providerId: 'openai_compat',
+    url: 'https://integrate.api.nvidia.com/v1',
+    model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    keyPlaceholder: 'nvapi-...',
+    keyHint: 'Get free key from build.nvidia.com (routed via RepoSathi proxy)',
+  },
+  {
     label: 'Gemini',
     providerId: 'gemini',
     url: 'https://generativelanguage.googleapis.com',
@@ -888,6 +896,25 @@ export function AIModelsPage({
                         }
                         className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono-code text-[12px] text-slate-900 focus:border-[#2557e5] focus:outline-none"
                       />
+                      {draft.providerId === 'openai_compat' &&
+                        draft.endpoint.includes('integrate.api.nvidia.com') && (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {[
+                              'nvidia/nemotron-3.5-lightning-30b-a3b',
+                              'nvidia/nemotron-3.5-super-vl-120b-a12b',
+                              'poolside/laguna-xs-2.1',
+                            ].map((name) => (
+                              <button
+                                key={name}
+                                type="button"
+                                onClick={() => setDraft({ ...draft, modelId: name })}
+                                className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono-code text-[10.5px] text-slate-700 hover:bg-slate-100 cursor-pointer"
+                              >
+                                {name}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       {draft.providerId === 'local_ollama' && detectedLocal.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap gap-1">
                           {detectedLocal.map((name) => (
@@ -996,14 +1023,16 @@ export function AIModelsPage({
                   </button>
                   {testResult && (
                     <span
-                      className="inline-flex items-center gap-1.5 text-[12px] font-medium"
+                      className={`inline-flex items-start gap-1.5 text-[12px] font-medium ${
+                        testResult.ok ? '' : 'w-full'
+                      }`}
                       style={{ color: testResult.ok ? '#15803d' : '#b91c1c' }}
                     >
                       <span
-                        className="h-2 w-2 rounded-full"
+                        className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
                         style={{ backgroundColor: testResult.ok ? '#16a34a' : '#dc2626' }}
                       />
-                      <span className="max-w-[160px] truncate" title={testResult.text}>
+                      <span className={testResult.ok ? 'max-w-[160px] truncate' : 'break-words'} title={testResult.text}>
                         {testResult.text}
                       </span>
                     </span>
