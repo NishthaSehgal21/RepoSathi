@@ -106,27 +106,67 @@ export function loadConfiguredModels(): ConfiguredAIModel[] {
   }
 }
 
+export function getKeyEndpointMismatchWarning(
+  apiKey: string,
+  endpoint: string
+): string | null {
+  const key = apiKey.trim();
+  if (!key) return null;
+  let host = '';
+  try {
+    host = endpoint.trim() ? new URL(endpoint.trim()).hostname.toLowerCase() : '';
+  } catch {
+    host = '';
+  }
+  if (key.startsWith('nvapi-') && host !== 'integrate.api.nvidia.com') {
+    return `This looks like an NVIDIA key (nvapi-...), but the API URL points to "${host || 'empty'}" instead of https://integrate.api.nvidia.com/v1. Remove it and re-add using the NVIDIA button.`;
+  }
+  if (key.startsWith('gsk_') && host !== 'api.groq.com') {
+    return `This looks like a Groq key (gsk_...), but the API URL points to "${host || 'empty'}" instead of https://api.groq.com/openai/v1.`;
+  }
+  if (key.startsWith('sk-or-') && host !== 'openrouter.ai') {
+    return `This looks like an OpenRouter key (sk-or-...), but the API URL points to "${host || 'empty'}" instead of https://openrouter.ai/api/v1.`;
+  }
+  return null;
+}
+
+export function buildModelSettings(
+  model: ConfiguredAIModel,
+  base: LocalAISettings = loadAISettings()
+): LocalAISettings {
+  return {
+    ...base,
+    temperature: model.temperature,
+    ...(model.providerId === 'local_ollama'
+      ? {
+          ollamaBaseUrl: model.endpoint || base.ollamaBaseUrl || 'http://127.0.0.1:11434',
+          ollamaModel: model.modelId,
+        }
+      : model.providerId === 'openai_compat'
+        ? {
+            openaiBaseUrl: model.endpoint.trim(),
+            openaiApiKey: model.apiKey.trim(),
+            openaiModel: model.modelId,
+          }
+        : model.providerId === 'gemini'
+          ? {
+              geminiApiKey: model.apiKey.trim(),
+              geminiModel: model.modelId,
+            }
+          : {}),
+  };
+}
+
 export function saveConfiguredModels(models: ConfiguredAIModel[]): void {
   try {
     window.localStorage.setItem(MODELS_REGISTRY_KEY, JSON.stringify(models));
-    // Sync default enabled model back into reposathi_ai_settings_v1 so Home & Projects use it immediately.
+    // Sync default enabled model back into reposathi_ai_settings_v1 so legacy callers stay accurate
+    // without ever silently falling back to DeepSeek or carrying over another provider's key.
     const nextSettings = loadAISettings();
     const enabled = models.filter((m) => m.enabled ?? true);
     const def = enabled.find((m) => m.isDefault) ?? enabled[0];
     if (def) {
-      nextSettings.temperature = def.temperature;
-      if (def.providerId === 'local_ollama') {
-        nextSettings.ollamaBaseUrl = def.endpoint || 'http://127.0.0.1:11434';
-        nextSettings.ollamaModel = def.modelId;
-      } else if (def.providerId === 'openai_compat') {
-        nextSettings.openaiBaseUrl = def.endpoint || 'https://api.deepseek.com/v1';
-        nextSettings.openaiModel = def.modelId;
-        if (def.apiKey) nextSettings.openaiApiKey = def.apiKey;
-      } else if (def.providerId === 'gemini') {
-        nextSettings.geminiModel = def.modelId;
-        if (def.apiKey) nextSettings.geminiApiKey = def.apiKey;
-      }
-      saveAISettings(nextSettings);
+      saveAISettings(buildModelSettings(def, nextSettings));
     }
   } catch {
     // Ignore storage errors
@@ -137,9 +177,9 @@ export const DEFAULT_AI_SETTINGS: LocalAISettings = {
   ollamaBaseUrl: 'http://127.0.0.1:11434',
   ollamaModel: 'qwen2.5-coder:7b',
   ollamaEnabled: true,
-  openaiBaseUrl: 'https://api.deepseek.com/v1',
+  openaiBaseUrl: '',
   openaiApiKey: '',
-  openaiModel: 'deepseek-chat',
+  openaiModel: '',
   geminiApiKey: '',
   geminiModel: 'gemini-2.5-flash',
 };
@@ -416,8 +456,18 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
     if (!key) {
       throw new Error('Add your API key in AI Models before sending with OpenAI-compatible mode.');
     }
-    const model = modelOverride || settings.openaiModel || 'deepseek-chat';
-    const base = (settings.openaiBaseUrl || 'https://api.deepseek.com/v1').replace(/\/+$/, '');
+    const base = (settings.openaiBaseUrl || '').trim().replace(/\/+$/, '');
+    if (!base) {
+      throw new Error('Add the API URL in AI Models before sending (for NVIDIA use https://integrate.api.nvidia.com/v1).');
+    }
+    const mismatch = getKeyEndpointMismatchWarning(key, base);
+    if (mismatch) {
+      throw new Error(mismatch);
+    }
+    const model = modelOverride || settings.openaiModel;
+    if (!model) {
+      throw new Error('Set a model ID in AI Models before sending.');
+    }
     const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
     const host = getEndpointHostname(endpoint);
     const proxyParams = {

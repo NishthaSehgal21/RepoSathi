@@ -29,13 +29,16 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildModelSettings,
   BUILDER_PROVIDERS,
   getActiveModelLabel,
   loadAISettings,
+  loadConfiguredModels,
   parseCodeBlocks,
   sendBuilderChat,
   type AttachedFileContext,
   type BuilderProviderId,
+  type ConfiguredAIModel,
   type LocalAISettings,
 } from '../services/aiProviders';
 import {
@@ -131,10 +134,21 @@ export function HomePage({
   const [workbenchOpen, setWorkbenchOpen] = useState(true);
   const [workbenchTab, setWorkbenchTab] = useState<WorkbenchTab>('files');
 
-  // AI settings
+  // AI settings & real added models registry (synced on focus & dropdown open)
   const [aiSettings, setAiSettings] = useState<LocalAISettings>(() => loadAISettings());
+  const [configuredModels, setConfiguredModels] = useState<ConfiguredAIModel[]>(() =>
+    loadConfiguredModels()
+  );
+  const [selectedModelId, setSelectedModelId] = useState<string | null>(() => {
+    const enabled = loadConfiguredModels().filter((m) => (m.enabled ?? true) && m.providerId !== 'local_ollama');
+    const def = enabled.find((m) => m.isDefault);
+    return def?.id ?? null;
+  });
   useEffect(() => {
-    const sync = () => setAiSettings(loadAISettings());
+    const sync = () => {
+      setAiSettings(loadAISettings());
+      setConfiguredModels(loadConfiguredModels());
+    };
     window.addEventListener('focus', sync);
     return () => window.removeEventListener('focus', sync);
   }, []);
@@ -298,8 +312,26 @@ export function HomePage({
     };
   }, [runnerConnected, runnerToken, runnerUrl]);
 
+  const enabledCloudModels = useMemo(
+    () =>
+      configuredModels.filter(
+        (m) => (m.enabled ?? true) && m.providerId !== 'local_ollama' && m.providerId !== 'manual_chatbot'
+      ),
+    [configuredModels]
+  );
+  const activeConfiguredModel = useMemo(
+    () =>
+      enabledCloudModels.find((m) => m.id === selectedModelId) ??
+      enabledCloudModels.find((m) => m.isDefault && m.providerId === (activeChat?.providerId ?? pendingProvider)) ??
+      enabledCloudModels.find((m) => m.providerId === (activeChat?.providerId ?? pendingProvider)) ??
+      null,
+    [enabledCloudModels, selectedModelId, activeChat?.providerId, pendingProvider]
+  );
   const currentProvider: BuilderProviderId = activeChat?.providerId ?? pendingProvider;
-  const currentModelLabel = getActiveModelLabel(currentProvider, aiSettings);
+  const currentModelLabel =
+    currentProvider !== 'local_ollama' && currentProvider !== 'manual_chatbot' && activeConfiguredModel
+      ? `${activeConfiguredModel.displayName} · ${activeConfiguredModel.modelId}`
+      : getActiveModelLabel(currentProvider, aiSettings);
   const currentDraftKey = activeChat?.id ?? '__new__';
   const currentDraft = drafts[currentDraftKey] ?? '';
   const currentProjectLabel = activeChat?.projectLabel ?? (dirName || pendingProjectLabel);
@@ -353,8 +385,13 @@ export function HomePage({
     }
   };
 
-  const handleChangeProvider = (nextProvider: BuilderProviderId) => {
-    const nextModel = getActiveModelLabel(nextProvider, aiSettings);
+  const handleChangeProvider = (nextProvider: BuilderProviderId, modelEntry?: ConfiguredAIModel) => {
+    const freshSettings = loadAISettings();
+    setAiSettings(freshSettings);
+    const nextModel = modelEntry
+      ? `${modelEntry.displayName} · ${modelEntry.modelId}`
+      : getActiveModelLabel(nextProvider, freshSettings);
+    setSelectedModelId(modelEntry?.id ?? null);
     setProviderMenuOpen(false);
     if (!activeChat) {
       setPendingProvider(nextProvider);
@@ -492,13 +529,29 @@ export function HomePage({
 
     setSending(true);
     try {
+      const freshSettings = loadAISettings();
+      const freshModels = loadConfiguredModels();
+      const targetModel =
+        currentProvider !== 'local_ollama' && currentProvider !== 'manual_chatbot'
+          ? freshModels.find(
+              (m) =>
+                (m.enabled ?? true) &&
+                m.id === selectedModelId &&
+                m.providerId === currentProvider
+            ) ??
+            freshModels.find(
+              (m) => (m.enabled ?? true) && m.isDefault && m.providerId === currentProvider
+            ) ??
+            freshModels.find((m) => (m.enabled ?? true) && m.providerId === currentProvider)
+          : null;
       const fileContexts = await gatherAttachedFiles();
       const reply = await sendBuilderChat({
         providerId: currentProvider,
-        settings: aiSettings,
+        settings: targetModel ? buildModelSettings(targetModel, freshSettings) : freshSettings,
         projectLabel: convWithUser.projectLabel,
         messages: convWithUser.messages.map((m) => ({ role: m.role, content: m.content })),
         attachedFiles: fileContexts,
+        modelOverride: targetModel?.modelId,
       });
       const assistantMsg = makeMessageObject({
         role: 'assistant',
@@ -1174,44 +1227,89 @@ export function HomePage({
                   <button
                     type="button"
                     onClick={() => {
+                      setAiSettings(loadAISettings());
+                      setConfiguredModels(loadConfiguredModels());
                       setProviderMenuOpen((v) => !v);
                       setAttachMenuOpen(false);
                     }}
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
                   >
                     <MessageSquare className="h-3.5 w-3.5 text-[#2557e5]" />
-                    <span className="max-w-[170px] truncate">
-                      {activeProviderMeta.shortLabel} · {currentModelLabel}
+                    <span className="max-w-[200px] truncate">
+                      {currentProvider !== 'local_ollama' &&
+                      currentProvider !== 'manual_chatbot' &&
+                      activeConfiguredModel
+                        ? currentModelLabel
+                        : `${activeProviderMeta.shortLabel} · ${currentModelLabel}`}
                     </span>
                     <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
                   </button>
                   {providerMenuOpen && (
                     <div className="absolute bottom-full left-0 z-30 mb-2 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
-                      {BUILDER_PROVIDERS.map((p) => {
-                        const active = p.id === currentProvider;
+                      {aiSettings.ollamaEnabled !== false && (
+                        <button
+                          type="button"
+                          onClick={() => handleChangeProvider('local_ollama')}
+                          className="flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-slate-50 cursor-pointer"
+                        >
+                          <div>
+                            <div className="text-xs font-semibold text-slate-900">
+                              Local Ollama (Free)
+                            </div>
+                            <div className="mt-0.5 font-mono-code text-[10.5px] text-slate-500">
+                              {aiSettings.ollamaModel || 'Ollama server'}
+                            </div>
+                          </div>
+                          {currentProvider === 'local_ollama' && (
+                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2557e5]" />
+                          )}
+                        </button>
+                      )}
+                      {enabledCloudModels.map((m) => {
+                        const active =
+                          currentProvider === m.providerId && activeConfiguredModel?.id === m.id;
                         return (
                           <button
-                            key={p.id}
+                            key={m.id}
                             type="button"
-                            onClick={() => handleChangeProvider(p.id)}
+                            onClick={() => handleChangeProvider(m.providerId, m)}
                             className="flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-slate-50 cursor-pointer"
                           >
-                            <div>
-                              <div className="text-xs font-semibold text-slate-900">{p.label}</div>
-                              <div className="mt-0.5 text-[11px] text-slate-500">
-                                {getActiveModelLabel(p.id, aiSettings)}
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-semibold text-slate-900">
+                                {m.displayName}
+                              </div>
+                              <div className="mt-0.5 truncate font-mono-code text-[10.5px] text-slate-500">
+                                {m.modelId}
                               </div>
                             </div>
-                            {active && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2557e5]" />}
+                            {active && (
+                              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2557e5]" />
+                            )}
                           </button>
                         );
                       })}
+                      <button
+                        type="button"
+                        onClick={() => handleChangeProvider('manual_chatbot')}
+                        className="flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-slate-50 cursor-pointer"
+                      >
+                        <div>
+                          <div className="text-xs font-semibold text-slate-900">
+                            Manual copy / paste
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500">copy / paste</div>
+                        </div>
+                        {currentProvider === 'manual_chatbot' && (
+                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2557e5]" />
+                        )}
+                      </button>
                       <div className="mt-1 border-t border-slate-100 pt-1">
                         <Link
                           to="/ai-models"
                           className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[11.5px] font-semibold text-[#2557e5] hover:bg-slate-50"
                         >
-                          Configure API keys & models
+                          Manage AI models & API keys
                           <ArrowRight className="h-3 w-3" />
                         </Link>
                       </div>

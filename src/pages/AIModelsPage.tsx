@@ -14,6 +14,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  buildModelSettings,
+  getKeyEndpointMismatchWarning,
   listOllamaModels,
   loadAISettings,
   loadConfiguredModels,
@@ -230,6 +232,9 @@ export function AIModelsPage({
   const [draft, setDraft] = useState<ConfiguredAIModel>(() => emptyApiDraft());
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [verifiedSig, setVerifiedSig] = useState<string>('');
+  const [testingRowId, setTestingRowId] = useState<string | null>(null);
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [showKey, setShowKey] = useState(false);
   const [showAdvancedUrl, setShowAdvancedUrl] = useState(false);
@@ -334,8 +339,46 @@ export function AIModelsPage({
   const handleRemove = (id: string) => {
     const remaining = models.filter((m) => m.id !== id);
     commitModels(remaining);
+    setRowErrors((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     if (ollamaEnabled && !remaining.some((m) => (m.enabled ?? true) && m.isDefault)) {
       onChangeAIMode('local_ollama');
+    }
+  };
+
+  const handleTestSavedRow = async (m: ConfiguredAIModel) => {
+    setTestingRowId(m.id);
+    setRowErrors((prev) => {
+      const next = { ...prev };
+      delete next[m.id];
+      return next;
+    });
+    try {
+      await sendBuilderChat({
+        providerId: m.providerId,
+        settings: buildModelSettings(m, loadAISettings()),
+        projectLabel: 'Connection Test',
+        messages: [{ role: 'user', content: 'Reply with OK' }],
+        modelOverride: m.modelId,
+      });
+      commitModels(
+        models.map((item) =>
+          item.id === m.id
+            ? { ...item, lastStatus: 'ready', lastCheckedAt: new Date().toISOString() }
+            : item
+        )
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Connection failed.';
+      setRowErrors((prev) => ({ ...prev, [m.id]: msg.slice(0, 220) }));
+      commitModels(
+        models.map((item) => (item.id === m.id ? { ...item, lastStatus: 'offline' } : item))
+      );
+    } finally {
+      setTestingRowId(null);
     }
   };
 
@@ -358,27 +401,39 @@ export function AIModelsPage({
 
     const displayName = draft.displayName.trim();
     const modelId = draft.modelId.trim();
+    const endpoint = draft.endpoint.trim();
     const apiKey = draft.apiKey.trim();
 
     if (!displayName) {
       setFormError('Enter a name.');
       return;
     }
+    if (!endpoint) {
+      setFormError('Enter an API URL (expand "Change API URL (advanced)").');
+      return;
+    }
     if (!modelId) {
       setFormError('Enter a model ID.');
       return;
     }
+    const mismatch = getKeyEndpointMismatchWarning(apiKey, endpoint);
+    if (mismatch) {
+      setFormError(mismatch);
+      return;
+    }
 
+    const verified = Boolean(apiKey) && verifiedSig === `${endpoint}|${modelId}|${apiKey}`;
     const saved: ConfiguredAIModel = {
       ...draft,
       id: makeId(),
       displayName,
       modelId,
-      endpoint: draft.endpoint.trim(),
+      endpoint,
       apiKey,
       temperature: Math.min(2, Math.max(0, Number(draft.temperature) || 0)),
       enabled: true,
-      lastStatus: apiKey ? 'ready' : 'not_configured',
+      lastStatus: verified ? 'ready' : apiKey ? 'unchecked' : 'not_configured',
+      ...(verified ? { lastCheckedAt: new Date().toISOString() } : {}),
     };
 
     const next = saved.isDefault
@@ -398,7 +453,11 @@ export function AIModelsPage({
       apiKey: '',
     });
     setShowKey(false);
-    setTestResult({ ok: true, text: 'Model added.' });
+    setVerifiedSig('');
+    setTestResult({
+      ok: true,
+      text: saved.lastStatus === 'ready' ? 'Verified & added.' : 'Model added (click Test to verify).',
+    });
   };
 
   const handleTestConnection = async () => {
@@ -407,26 +466,34 @@ export function AIModelsPage({
     setFormError(null);
 
     const modelToTest = draft.modelId.trim();
+    const endpointToTest = draft.endpoint.trim();
+    const keyToTest = draft.apiKey.trim();
+    if (!endpointToTest) {
+      setFormError('Enter an API URL first.');
+      setTesting(false);
+      return;
+    }
     if (!modelToTest) {
       setFormError('Enter a model ID first.');
       setTesting(false);
       return;
     }
-    if (!draft.apiKey.trim()) {
+    if (!keyToTest) {
       setFormError('Paste your API key first.');
       setTesting(false);
       return;
     }
+    const mismatch = getKeyEndpointMismatchWarning(keyToTest, endpointToTest);
+    if (mismatch) {
+      setFormError(mismatch);
+      setTesting(false);
+      return;
+    }
 
-    const tempSettings: LocalAISettings = {
-      ...loadAISettings(),
-      openaiBaseUrl: draft.providerId === 'openai_compat' ? draft.endpoint : loadAISettings().openaiBaseUrl,
-      openaiApiKey: draft.providerId === 'openai_compat' ? draft.apiKey : loadAISettings().openaiApiKey,
-      openaiModel: draft.providerId === 'openai_compat' ? modelToTest : loadAISettings().openaiModel,
-      geminiApiKey: draft.providerId === 'gemini' ? draft.apiKey : loadAISettings().geminiApiKey,
-      geminiModel: draft.providerId === 'gemini' ? modelToTest : loadAISettings().geminiModel,
-      temperature: draft.temperature,
-    };
+    const tempSettings = buildModelSettings(
+      { ...draft, endpoint: endpointToTest, apiKey: keyToTest, modelId: modelToTest },
+      loadAISettings()
+    );
 
     try {
       await sendBuilderChat({
@@ -436,8 +503,10 @@ export function AIModelsPage({
         messages: [{ role: 'user', content: 'Reply with OK' }],
         modelOverride: modelToTest,
       });
+      setVerifiedSig(`${endpointToTest}|${modelToTest}|${keyToTest}`);
       setTestResult({ ok: true, text: 'Connected' });
     } catch (err) {
+      setVerifiedSig('');
       const msg = err instanceof Error ? err.message : 'Connection failed.';
       setTestResult({ ok: false, text: msg.slice(0, 220) });
     } finally {
@@ -479,10 +548,13 @@ export function AIModelsPage({
 
   const modelStatus = (m: ConfiguredAIModel) => {
     if (!(m.enabled ?? true)) return { color: '#94a3b8', label: 'Off' };
+    if (getKeyEndpointMismatchWarning(m.apiKey, m.endpoint)) {
+      return { color: '#d97706', label: 'Wrong URL' };
+    }
     if (m.lastStatus === 'ready') return { color: '#16a34a', label: 'Ready' };
-    if (m.lastStatus === 'offline') return { color: '#d97706', label: 'Offline' };
-    if (m.lastStatus === 'not_configured') return { color: '#94a3b8', label: 'Not configured' };
-    return { color: '#94a3b8', label: 'Not checked' };
+    if (m.lastStatus === 'offline') return { color: '#dc2626', label: 'Error' };
+    if (m.lastStatus === 'not_configured') return { color: '#94a3b8', label: 'No key' };
+    return { color: '#94a3b8', label: 'Not tested' };
   };
 
   return (
@@ -660,76 +732,94 @@ export function AIModelsPage({
                 </div>
               )}
 
-              {/* User-added Cloud API models — On/Off + Deletable, NO Edit */}
+              {/* User-added Cloud API models — On/Off + Test + Deletable, NO Edit */}
               {filteredCloudModels.map((m) => {
                 const enabled = m.enabled ?? true;
                 const isDef = enabled && m.isDefault;
                 const st = modelStatus(m);
+                const mismatch = getKeyEndpointMismatchWarning(m.apiKey, m.endpoint);
+                const rowErr = rowErrors[m.id] || mismatch;
                 return (
                   <div
                     key={m.id}
-                    className={`flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3.5 transition-opacity ${
+                    className={`rounded-xl px-4 py-3.5 transition-opacity ${
                       enabled ? '' : 'opacity-70'
                     }`}
                     style={{
                       backgroundColor: isDef ? '#ebf1fd' : '#ffffff',
-                      border: isDef ? '1px solid #b8cef8' : '1px solid #e2e8f2',
+                      border: isDef ? '1px solid #b8cef8' : rowErr ? '1px solid #f59e0b' : '1px solid #e2e8f2',
                     }}
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                      <ModelIcon providerId={m.providerId} hintText={`${m.modelId} ${m.displayName}`} />
-                      <div className="min-w-0">
-                        <div className="truncate text-[14.5px] font-bold text-slate-900">
-                          {m.displayName}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                        <ModelIcon providerId={m.providerId} hintText={`${m.modelId} ${m.displayName}`} />
+                        <div className="min-w-0">
+                          <div className="truncate text-[14.5px] font-bold text-slate-900">
+                            {m.displayName}
+                          </div>
+                          <span className="mt-0.5 inline-block max-w-full truncate rounded bg-[#e8edf5] px-1.5 py-0.5 font-mono-code text-[11px] text-slate-700">
+                            {m.modelId}
+                          </span>
                         </div>
-                        <span className="mt-0.5 inline-block max-w-full truncate rounded bg-[#e8edf5] px-1.5 py-0.5 font-mono-code text-[11px] text-slate-700">
-                          {m.modelId}
-                        </span>
                       </div>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-3 text-[12px]">
-                      <span className="hidden h-5 w-px bg-slate-200 sm:block" />
-                      <span className="inline-flex items-center gap-1.5 text-slate-700">
-                        <Cloud className="h-4 w-4 text-slate-500" />
-                        <span>{m.providerId === 'gemini' ? 'Gemini API' : 'API'}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: st.color }}
-                        />
-                        {st.label}
-                      </span>
-                      {isDef ? (
-                        <span
-                          className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
-                          style={{ backgroundColor: '#cfe0fd', color: '#1e4fd6' }}
-                        >
-                          Default
+                      <div className="flex flex-wrap items-center gap-2.5 text-[12px]">
+                        <span className="hidden h-5 w-px bg-slate-200 sm:block" />
+                        <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: st.color }}
+                          />
+                          {st.label}
                         </span>
-                      ) : enabled ? (
+                        {isDef ? (
+                          <span
+                            className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
+                            style={{ backgroundColor: '#cfe0fd', color: '#1e4fd6' }}
+                          >
+                            Default
+                          </span>
+                        ) : enabled ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSetModelDefault(m.id)}
+                            className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+                          >
+                            Set default
+                          </button>
+                        ) : null}
+                        <ToggleSwitch
+                          checked={enabled}
+                          label={`Toggle ${m.displayName}`}
+                          onChange={(next) => handleToggleModel(m.id, next)}
+                        />
                         <button
                           type="button"
-                          onClick={() => handleSetModelDefault(m.id)}
-                          className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+                          disabled={testingRowId === m.id}
+                          onClick={() => void handleTestSavedRow(m)}
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                         >
-                          Set default
+                          {testingRowId === m.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Link2 className="h-3 w-3" />
+                          )}
+                          Test
                         </button>
-                      ) : null}
-                      <ToggleSwitch
-                        checked={enabled}
-                        label={`Toggle ${m.displayName}`}
-                        onChange={(next) => handleToggleModel(m.id, next)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleRemove(m.id)}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
-                      >
-                        <Trash2 className="h-3 w-3" /> Remove
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemove(m.id)}
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" /> Remove
+                        </button>
+                      </div>
                     </div>
+                    {rowErr && (
+                      <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11.5px] text-amber-800 break-words">
+                        {rowErr}
+                      </div>
+                    )}
                   </div>
                 );
               })}

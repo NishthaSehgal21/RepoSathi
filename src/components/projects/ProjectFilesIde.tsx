@@ -19,11 +19,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildModelSettings,
   BUILDER_PROVIDERS,
   getActiveModelLabel,
   loadAISettings,
+  loadConfiguredModels,
   sendBuilderChat,
   type BuilderProviderId,
+  type ConfiguredAIModel,
 } from '../../services/aiProviders';
 import {
   readLocalFileText,
@@ -265,6 +268,10 @@ export function ProjectFilesIde({
   // Inline AI bar
   const [aiPrompt, setAiPrompt] = useState('');
   const [providerId, setProviderId] = useState<BuilderProviderId>('local_ollama');
+  const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
+  const [configuredModels, setConfiguredModels] = useState<ConfiguredAIModel[]>(() =>
+    loadConfiguredModels()
+  );
   const [providerOpen, setProviderOpen] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiAnswer, setAiAnswer] = useState<string | null>(null);
@@ -441,12 +448,25 @@ export function ProjectFilesIde({
     setAiBusy(true);
     setAiError(null);
     try {
+      const freshSettings = loadAISettings();
+      const freshModels = loadConfiguredModels();
+      const targetModel =
+        providerId !== 'local_ollama' && providerId !== 'manual_chatbot'
+          ? freshModels.find(
+              (m) => (m.enabled ?? true) && m.id === selectedModelId && m.providerId === providerId
+            ) ??
+            freshModels.find(
+              (m) => (m.enabled ?? true) && m.isDefault && m.providerId === providerId
+            ) ??
+            freshModels.find((m) => (m.enabled ?? true) && m.providerId === providerId)
+          : null;
       const res = await sendBuilderChat({
         providerId,
-        settings: loadAISettings(),
+        settings: targetModel ? buildModelSettings(targetModel, freshSettings) : freshSettings,
         projectLabel: projectName,
         messages: [{ role: 'user', content: question.trim() }],
         attachedFiles: [{ path: activeFile, content: activeContent }],
+        modelOverride: targetModel?.modelId,
       });
       setAiAnswer(res.content);
       setAiPrompt('');
@@ -921,7 +941,10 @@ export function ProjectFilesIde({
             <div ref={providerRef} className="relative">
               <button
                 type="button"
-                onClick={() => setProviderOpen((v) => !v)}
+                onClick={() => {
+                  setConfiguredModels(loadConfiguredModels());
+                  setProviderOpen((v) => !v);
+                }}
                 className="inline-flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 <span
@@ -933,29 +956,81 @@ export function ProjectFilesIde({
                         : '#16a34a',
                   }}
                 />
-                <span>{activeProviderMeta.shortLabel}</span>
+                <span className="max-w-[140px] truncate">
+                  {providerId !== 'local_ollama' &&
+                  providerId !== 'manual_chatbot' &&
+                  selectedModelId
+                    ? configuredModels.find((m) => m.id === selectedModelId)?.displayName ||
+                      activeProviderMeta.shortLabel
+                    : activeProviderMeta.shortLabel}
+                </span>
                 <ChevronDown className="h-3 w-3 text-slate-400" />
               </button>
               {providerOpen && (
-                <div className="absolute right-0 bottom-full z-30 mb-1.5 w-52 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                  {BUILDER_PROVIDERS.map((p) => (
+                <div className="absolute right-0 bottom-full z-30 mb-1.5 w-60 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                  {loadAISettings().ollamaEnabled !== false && (
                     <button
-                      key={p.id}
                       type="button"
                       onClick={() => {
-                        setProviderId(p.id);
+                        setProviderId('local_ollama');
+                        setSelectedModelId(null);
                         setProviderOpen(false);
                       }}
                       className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-50 cursor-pointer"
                       style={{
-                        fontWeight: p.id === providerId ? 600 : 400,
-                        color: p.id === providerId ? '#1e4fd6' : '#334155',
+                        fontWeight: providerId === 'local_ollama' ? 600 : 400,
+                        color: providerId === 'local_ollama' ? '#1e4fd6' : '#334155',
                       }}
                     >
-                      <span>{p.label}</span>
-                      {p.id === providerId && <Check className="h-3 w-3" />}
+                      <span>Local Ollama</span>
+                      {providerId === 'local_ollama' && <Check className="h-3 w-3" />}
                     </button>
-                  ))}
+                  )}
+                  {configuredModels
+                    .filter(
+                      (m) =>
+                        (m.enabled ?? true) &&
+                        m.providerId !== 'local_ollama' &&
+                        m.providerId !== 'manual_chatbot'
+                    )
+                    .map((m) => {
+                      const active = providerId === m.providerId && selectedModelId === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            setProviderId(m.providerId);
+                            setSelectedModelId(m.id);
+                            setProviderOpen(false);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-50 cursor-pointer"
+                          style={{
+                            fontWeight: active ? 600 : 400,
+                            color: active ? '#1e4fd6' : '#334155',
+                          }}
+                        >
+                          <span className="truncate">{m.displayName}</span>
+                          {active && <Check className="h-3 w-3 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProviderId('manual_chatbot');
+                      setSelectedModelId(null);
+                      setProviderOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-50 cursor-pointer"
+                    style={{
+                      fontWeight: providerId === 'manual_chatbot' ? 600 : 400,
+                      color: providerId === 'manual_chatbot' ? '#1e4fd6' : '#334155',
+                    }}
+                  >
+                    <span>Manual copy / paste</span>
+                    {providerId === 'manual_chatbot' && <Check className="h-3 w-3" />}
+                  </button>
                 </div>
               )}
             </div>
