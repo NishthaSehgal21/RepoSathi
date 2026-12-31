@@ -574,15 +574,68 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
     return { content: text, modelName: model };
   }
 
-  // Gemini REST API
+  // Gemini REST API — supports both new /v1beta/interactions (AQ.* keys & gemini-4-*)
+  // and classic /v1beta/models/{model}:generateContent (AIza* keys & gemini-2.x).
   const key = settings.geminiApiKey.trim();
   if (!key) {
     throw new Error('Add your Gemini API key in AI Models before sending.');
   }
-  const model = modelOverride || settings.geminiModel || 'gemini-2.5-flash';
+  const model = (modelOverride || settings.geminiModel || 'gemini-4-hydrogen').trim();
+  if (/^projects\//i.test(model)) {
+    throw new Error(
+      `You pasted a Google Project name ("${model}"), not a model ID. Change Model ID to "gemini-4-hydrogen" (or "gemini-2.5-flash").`
+    );
+  }
+
+  const useInteractions =
+    key.startsWith('AQ.') || /^gemini-4/i.test(model);
+
+  if (useInteractions) {
+    const historyLines = messages
+      .filter((m) => m.role !== 'system')
+      .map((m) => `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${m.content || 'Please analyze the attached image.'}`);
+    const inputText =
+      historyLines.length === 1 && messages.every((m) => m.role !== 'assistant')
+        ? `${systemPrompt}\n\n${messages.filter((m) => m.role !== 'system')[0]?.content ?? ''}`
+        : `${systemPrompt}\n\nConversation:\n${historyLines.join('\n\n')}`;
+
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': key,
+      },
+      body: JSON.stringify({
+        model,
+        input: inputText,
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new Error(`Gemini HTTP ${res.status}: ${body.slice(0, 260)}`);
+    }
+    const json = (await res.json()) as {
+      output_text?: string;
+      steps?: Array<{
+        type?: string;
+        content?: Array<{ type?: string; text?: string }>;
+      }>;
+    };
+    const stepText = (json.steps ?? [])
+      .filter((s) => s.type === 'model_output')
+      .flatMap((s) => s.content ?? [])
+      .filter((c) => c.type === 'text' || typeof c.text === 'string')
+      .map((c) => c.text ?? '')
+      .join('')
+      .trim();
+    const text = stepText || (json.output_text ?? '').trim();
+    if (!text) throw new Error('Gemini returned an empty response.');
+    return { content: text, modelName: model };
+  }
+
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
-  )}:generateContent?key=${encodeURIComponent(key)}`;
+  )}:generateContent`;
   const contents = messages
     .filter((m) => m.role !== 'system')
     .map((m) => ({
@@ -599,7 +652,10 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
     }));
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': key,
+    },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents,
@@ -610,7 +666,7 @@ export async function sendBuilderChat(opts: SendChatOptions): Promise<{
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new Error(`Gemini HTTP ${res.status}: ${body.slice(0, 240)}`);
+    throw new Error(`Gemini HTTP ${res.status}: ${body.slice(0, 260)}`);
   }
   const json = (await res.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;

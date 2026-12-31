@@ -66,9 +66,9 @@ const API_PRESETS: Array<{
     label: 'Gemini',
     providerId: 'gemini',
     url: 'https://generativelanguage.googleapis.com',
-    model: 'gemini-2.5-flash',
-    keyPlaceholder: 'AIza...',
-    keyHint: 'Get free key from aistudio.google.com/apikey',
+    model: 'gemini-4-hydrogen',
+    keyPlaceholder: 'AQ.... or AIza...',
+    keyHint: 'Get key from aistudio.google.com/apikey (do NOT paste Project name in Model ID)',
   },
   {
     label: 'DeepSeek',
@@ -102,6 +102,11 @@ const API_PRESETS: Array<{
     keyPlaceholder: 'Paste your API key',
     keyHint: 'Any OpenAI-compatible provider URL + key',
   },
+];
+
+const GEMINI_SUGGESTED_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-2.5-flash',
 ];
 
 const NVIDIA_VERIFIED_MODELS = [
@@ -966,9 +971,23 @@ export function AIModelsPage({
                     required
                     value={draft.modelId}
                     onChange={(e) => setDraft({ ...draft, modelId: e.target.value })}
-                    placeholder={draft.providerId === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini'}
+                    placeholder={draft.providerId === 'gemini' ? 'gemini-4-hydrogen' : 'gpt-4o-mini'}
                     className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono-code text-[12px] text-slate-900 focus:border-[#2557e5] focus:outline-none"
                   />
+                  {draft.providerId === 'gemini' && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {GEMINI_SUGGESTED_MODELS.map((name) => (
+                        <button
+                          key={name}
+                          type="button"
+                          onClick={() => setDraft({ ...draft, modelId: name })}
+                          className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono-code text-[10.5px] text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {draft.providerId === 'openai_compat' &&
                     draft.endpoint.includes('integrate.api.nvidia.com') && (
                       <div className="mt-1.5 flex flex-wrap gap-1">
