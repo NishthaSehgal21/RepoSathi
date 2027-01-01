@@ -393,6 +393,39 @@ export const authApi = {
     return { changed: true, access_token: sessionData.session?.access_token ?? '' };
   },
 
+  googleStart: async () => {
+    assertConfigured();
+    try {
+      const settingsRes = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
+      });
+      if (settingsRes.ok) {
+        const settingsJson = (await settingsRes.json()) as {
+          external?: { google?: boolean };
+        };
+        if (settingsJson?.external?.google === false) {
+          throw new ApiError(
+            400,
+            'Google provider is not enabled in Supabase yet. Go to Supabase Dashboard → Authentication → Providers → Google, toggle it ON, and paste your Google OAuth Client ID and Client Secret.'
+          );
+        }
+      }
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+    }
+
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback`,
+        skipBrowserRedirect: true,
+      },
+    });
+    if (error) throw new ApiError(400, error.message);
+    window.sessionStorage.setItem('reposathi_oauth_provider', 'google');
+    return { authorize_url: data.url ?? '', state: 'supabase_pkce' };
+  },
+
   githubStart: async () => {
     assertConfigured();
     // Pre-check Supabase Auth settings so users see a clear message instead of
@@ -425,6 +458,7 @@ export const authApi = {
       },
     });
     if (error) throw new ApiError(400, error.message);
+    window.sessionStorage.setItem('reposathi_oauth_provider', 'github');
     return { authorize_url: data.url ?? '', state: 'supabase_pkce' };
   },
 
@@ -468,7 +502,14 @@ export const authApi = {
     if (error || !data.session) {
       throw new ApiError(400, error?.message ?? 'GitHub OAuth callback failed.');
     }
-    setGithubProviderToken(data.session.provider_token);
+    const oauthProvider = window.sessionStorage.getItem('reposathi_oauth_provider');
+    const isGithubFlow =
+      oauthProvider === 'github' ||
+      (!oauthProvider && data.user?.app_metadata?.provider === 'github');
+    window.sessionStorage.removeItem('reposathi_oauth_provider');
+    if (isGithubFlow && data.session.provider_token) {
+      setGithubProviderToken(data.session.provider_token);
+    }
     await authApi.syncGithubConnection();
     const username =
       (data.user?.user_metadata?.user_name as string | undefined) ??

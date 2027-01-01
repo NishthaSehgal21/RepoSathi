@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Code2, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { authApi, setGithubProviderToken } from '../services/authApi';
 import { useAuth } from '../context/AuthContext';
-import { GitHubMark } from '../components/ui/BrandIcons';
+import { GitHubMark, GoogleMark } from '../components/ui/BrandIcons';
 import { OrbitalTypeStage } from '../components/landing/LandingVisuals';
 
 function AuthPasswordField({
@@ -199,9 +199,21 @@ export function LoginPage() {
     }
   };
 
+  const handleGoogle = async () => {
+    setError(null);
+    try {
+      window.sessionStorage.setItem('reposathi_after_oauth', '/');
+      const res = await authApi.googleStart();
+      if (res.authorize_url) window.location.href = res.authorize_url;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Enable Google provider in Supabase Auth.');
+    }
+  };
+
   const handleGitHub = async () => {
     setError(null);
     try {
+      window.sessionStorage.setItem('reposathi_after_oauth', '/');
       const res = await authApi.githubStart();
       if (res.authorize_url) window.location.href = res.authorize_url;
     } catch (err) {
@@ -215,13 +227,22 @@ export function LoginPage() {
       title="Welcome back."
       subtitle="Sign in to open your chats, repositories, and AI models."
     >
-      <button
-        type="button"
-        onClick={() => void handleGitHub()}
-        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md border border-[#2f2f2f] bg-[#181818] text-[13px] font-medium text-[#fafafa] transition-colors hover:border-[#4a4a4a] hover:bg-[#222222] cursor-pointer"
-      >
-        <GitHubMark className="h-4 w-4" /> Continue with GitHub
-      </button>
+      <div className="space-y-2.5">
+        <button
+          type="button"
+          onClick={() => void handleGoogle()}
+          className="inline-flex h-10 w-full items-center justify-center gap-2.5 rounded-md border border-[#2f2f2f] bg-[#181818] text-[13px] font-medium text-[#fafafa] transition-colors hover:border-[#4a4a4a] hover:bg-[#222222] cursor-pointer"
+        >
+          <GoogleMark className="h-4 w-4" /> Continue with Google
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleGitHub()}
+          className="inline-flex h-10 w-full items-center justify-center gap-2.5 rounded-md border border-[#2f2f2f] bg-[#181818] text-[13px] font-medium text-[#fafafa] transition-colors hover:border-[#4a4a4a] hover:bg-[#222222] cursor-pointer"
+        >
+          <GitHubMark className="h-4 w-4" /> Continue with GitHub
+        </button>
+      </div>
 
       <div className="my-5 flex items-center gap-3">
         <span className="h-px flex-1 bg-[#242424]" />
@@ -321,12 +342,39 @@ export function SignupPage() {
     }
   };
 
+  const handleGoogle = async () => {
+    setError(null);
+    try {
+      window.sessionStorage.setItem('reposathi_after_oauth', '/');
+      const res = await authApi.googleStart();
+      if (res.authorize_url) window.location.href = res.authorize_url;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Enable Google provider in Supabase Auth.');
+    }
+  };
+
   return (
     <AuthFrame
       eyebrow="$ New workspace"
       title="Build with context."
       subtitle="Create your private RepoSathi workspace in seconds."
     >
+      <button
+        type="button"
+        onClick={() => void handleGoogle()}
+        className="inline-flex h-10 w-full items-center justify-center gap-2.5 rounded-md border border-[#2f2f2f] bg-[#181818] text-[13px] font-medium text-[#fafafa] transition-colors hover:border-[#4a4a4a] hover:bg-[#222222] cursor-pointer"
+      >
+        <GoogleMark className="h-4 w-4" /> Continue with Google
+      </button>
+
+      <div className="my-5 flex items-center gap-3">
+        <span className="h-px flex-1 bg-[#242424]" />
+        <span className="font-mono-code text-[10px] tracking-[0.14em] text-[#666666] uppercase">
+          or email
+        </span>
+        <span className="h-px flex-1 bg-[#242424]" />
+      </div>
+
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label
@@ -428,12 +476,18 @@ export function AuthCallbackPage() {
         const { supabase } = await import('../services/supabaseClient');
         const existing = await supabase.auth.getSession();
         if (existing.data.session) {
-          if (existing.data.session.provider_token) {
+          const oauthProvider = window.sessionStorage.getItem('reposathi_oauth_provider');
+          const isGithubFlow =
+            oauthProvider === 'github' ||
+            (!oauthProvider && existing.data.session.user?.app_metadata?.provider === 'github');
+          window.sessionStorage.removeItem('reposathi_oauth_provider');
+          if (isGithubFlow && existing.data.session.provider_token) {
             setGithubProviderToken(existing.data.session.provider_token);
           }
           await authApi.syncGithubConnection();
           await refreshSession();
-          const next = window.sessionStorage.getItem('reposathi_after_oauth') || '/integrations';
+          const fallbackRoute = isGithubFlow ? '/integrations' : '/';
+          const next = window.sessionStorage.getItem('reposathi_after_oauth') || fallbackRoute;
           window.sessionStorage.removeItem('reposathi_after_oauth');
           navigate(next);
           return;
@@ -443,9 +497,11 @@ export function AuthCallbackPage() {
           setError('Missing OAuth code.');
           return;
         }
+        const oauthProvider = window.sessionStorage.getItem('reposathi_oauth_provider');
         const res = await authApi.githubCallback(code, 'supabase_pkce');
         await setSessionFromToken(res.access_token);
-        const next = window.sessionStorage.getItem('reposathi_after_oauth') || '/integrations';
+        const fallbackRoute = oauthProvider === 'github' ? '/integrations' : '/';
+        const next = window.sessionStorage.getItem('reposathi_after_oauth') || fallbackRoute;
         window.sessionStorage.removeItem('reposathi_after_oauth');
         navigate(next);
       } catch (err) {

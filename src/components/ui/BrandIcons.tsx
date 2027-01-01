@@ -6,6 +6,29 @@ export function GitHubMark({ className = 'h-4 w-4' }: { className?: string }) {
   );
 }
 
+export function GoogleMark({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M12 10.2v3.9h5.5c-.24 1.25-.96 2.31-2.04 3.02l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.48 0-.72-.06-1.41-.18-2.08H12Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 22c2.7 0 4.97-.9 6.62-2.43l-3.3-2.56c-.9.6-2.05.96-3.32.96-2.55 0-4.72-1.72-5.49-4.04H3.1v2.64A9.99 9.99 0 0 0 12 22Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M6.51 13.93A5.99 5.99 0 0 1 6.2 12c0-.67.12-1.32.31-1.93V7.43H3.1A9.99 9.99 0 0 0 2 12c0 1.61.39 3.13 1.1 4.57l3.41-2.64Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 6.03c1.47 0 2.79.5 3.83 1.5l2.87-2.87C16.96 3.04 14.7 2 12 2A9.99 9.99 0 0 0 3.1 7.43l3.41 2.64C7.28 7.75 9.45 6.03 12 6.03Z"
+      />
+    </svg>
+  );
+}
+
 export function LinearMark({ className = 'h-4 w-4' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
